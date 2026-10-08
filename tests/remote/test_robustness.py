@@ -21,8 +21,11 @@ def query_forms(c):
 
 
 def sweep(c, dsview):
+    # *IDN? after each query marks where its reply (if any) ends.
     idn = c.query("*IDN?")
     for q in query_forms(c):
+        if q == "*IDN?":
+            continue
         c.write(q)
         c.write("*IDN?")
         reply = c.read_reply()

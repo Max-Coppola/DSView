@@ -187,7 +187,8 @@ struct Command
     int         flags;
     Handler     set;
     Handler     query;
-    QString     params;     // parameter synopsis for the help listing
+    QString     params;     // parameter synopsis for the help listing:
+                            // "<set> ? <query>" when the query takes some
     std::vector<PatternNode> nodes;
 };
 

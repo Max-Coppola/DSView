@@ -531,7 +531,7 @@ void register_display_commands(CommandRegistry &r, RemoteController *ctl)
     }, [](CommandContext &ctx){
         ctx.require(1, 1);
         reply_option(ctx, find_option(ctx.string(0)));
-    }, "\"<name>\",<value>");
+    }, "\"<name>\",<value> ? \"<name>\"");
 
     r.add(":SYSTem:OPTion:LIST", 0, NULL, [](CommandContext &ctx){
         QStringList names;

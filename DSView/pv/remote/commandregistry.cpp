@@ -355,10 +355,24 @@ QStringList CommandRegistry::headers() const
     for (const Command &cmd : _commands){
         QString h = cmd.pattern;
         h.replace("#", "<n>");
+
+        // "<set params> ? <query params>"; a query-only command's params
+        // are its query's.
+        QString set_params = cmd.params;
+        QString query_params;
+        int split = cmd.params.indexOf(" ? ");
+        if (split >= 0){
+            set_params = cmd.params.left(split);
+            query_params = cmd.params.mid(split + 3);
+        }
+        else if (!cmd.set){
+            query_params = cmd.params;
+        }
+
         if (cmd.set)
-            list.append(cmd.params.isEmpty() ? h : h + " " + cmd.params);
+            list.append(set_params.isEmpty() ? h : h + " " + set_params);
         if (cmd.query)
-            list.append(h + "?");
+            list.append(query_params.isEmpty() ? h + "?" : h + "? " + query_params);
     }
     return list;
 }

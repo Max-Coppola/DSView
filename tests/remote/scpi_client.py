@@ -49,6 +49,8 @@ class ScpiClient:
         first = self.reader.read(1)
         if first == b"":
             raise ConnectionError("connection closed")
+        if first == b"\n":
+            return ""
         if first == b"#":
             digits = int(self.reader.read(1))
             length = int(self.reader.read(digits))

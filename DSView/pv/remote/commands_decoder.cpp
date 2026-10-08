@@ -334,7 +334,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
         auto probes = dec->staged_probes();
         auto it = probes.find(pin);
         ctx.reply_int(it == probes.end() ? -1 : it->second);
-    }, "\"<pin>\",<channel|-1>");
+    }, "\"<pin>\",<channel|-1> ? \"<pin>\"");
 
     //------------------------------------------------------------ options
 
@@ -381,7 +381,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
         auto options = dec->staged_options();
         auto it = options.find(opt->id);
         reply_value(ctx, (it != options.end() && it->second != NULL) ? it->second : opt->def);
-    }, "\"<option>\",<value>");
+    }, "\"<option>\",<value> ? \"<option>\"");
 
     //------------------------------------------------------------ range
 
@@ -553,7 +553,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
             else
                 reply->complete(make_block(*result));
         });
-    });
+    }, "[<row>{,<row>}]");
 
     // Export of the protocol list to a file (the dialog's CSV and TXT
     // formats write the same table).

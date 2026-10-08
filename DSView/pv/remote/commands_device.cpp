@@ -420,7 +420,7 @@ void register_device_commands(CommandRegistry &r, RemoteController *ctl)
     }, [](CommandContext &ctx){
         ctx.require(1, 1);
         query_option(ctx, find_key(ctx, 0));
-    }, "<option>,<value>");
+    }, "<option>,<value> ? <option>");
 
     // Every key the driver publishes for the active mode, the command that
     // sets it and the key's display name, which is also its name in a
