@@ -70,9 +70,12 @@ public:
     RemoteController(const AppHandles &app, QObject *parent = NULL);
     ~RemoteController();
 
-    // Starts the servers that opt enables. Returns a one-line summary, e.g.
+    // Starts the servers that opt enables, or restarts them with new
+    // options; open connections are kept. Returns a one-line summary, e.g.
     // "127.0.0.1:5025, /run/user/1000/dsview.sock".
     QString start(const RemoteOptions &opt);
+
+    // Stops listening and closes every connection.
     void stop();
 
     inline AppHandles& app(){

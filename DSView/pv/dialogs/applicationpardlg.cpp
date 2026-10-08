@@ -36,6 +36,7 @@
 #include <QSizePolicy>
 #include <QRadioButton>
 #include <QButtonGroup>
+#include <QLineEdit>
 
 #include "../config/appconfig.h"
 #include "../ui/langresource.h"
@@ -373,6 +374,44 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     uiLay->addWidget(ck_dontAskSaveOnExit, 3, 1, Qt::AlignRight);
     lay->addWidget(uiGroup);
 
+    //Remote control
+    QCheckBox *ck_remoteTcp = new QCheckBox();
+    ck_remoteTcp->setChecked(app.appOptions.remoteTcpEnable);
+    QSpinBox *spinBox_remotePort = new QSpinBox();
+    spinBox_remotePort->setRange(1, 65535);
+    spinBox_remotePort->setValue(app.appOptions.remoteTcpPort);
+    QCheckBox *ck_remoteBindAny = new QCheckBox();
+    ck_remoteBindAny->setChecked(app.appOptions.remoteBindAny);
+    QCheckBox *ck_remoteLocal = new QCheckBox();
+    ck_remoteLocal->setChecked(app.appOptions.remoteLocalEnable);
+    QLineEdit *edit_remoteLocalName = new QLineEdit();
+    edit_remoteLocalName->setText(app.appOptions.remoteLocalName);
+    edit_remoteLocalName->setPlaceholderText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_LOCAL_DEFAULT), "default"));
+    QSpinBox *spinBox_remoteMaxBlock = new QSpinBox();
+    spinBox_remoteMaxBlock->setRange(1, 1024);
+    spinBox_remoteMaxBlock->setSuffix(" MB");
+    spinBox_remoteMaxBlock->setValue(app.appOptions.remoteMaxBlockMB);
+
+    QGroupBox *remoteGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_REMOTE), "Remote control (SCPI)"));
+    QGridLayout *remoteLay = new QGridLayout();
+    remoteLay->setContentsMargins(10,15,15,10);
+    remoteLay->setAlignment(Qt::AlignTop);
+    remoteLay->setColumnStretch(0, 1);
+    remoteGroup->setLayout(remoteLay);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_TCP), "TCP server")), 0, 0, Qt::AlignLeft);
+    remoteLay->addWidget(ck_remoteTcp, 0, 1, Qt::AlignRight);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_PORT), "TCP port")), 1, 0, Qt::AlignLeft);
+    remoteLay->addWidget(spinBox_remotePort, 1, 1, Qt::AlignRight);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_BIND_ANY), "Accept other hosts (no authentication)")), 2, 0, Qt::AlignLeft);
+    remoteLay->addWidget(ck_remoteBindAny, 2, 1, Qt::AlignRight);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_LOCAL), "Local socket")), 3, 0, Qt::AlignLeft);
+    remoteLay->addWidget(ck_remoteLocal, 3, 1, Qt::AlignRight);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_LOCAL_NAME), "Local socket name")), 4, 0, Qt::AlignLeft);
+    remoteLay->addWidget(edit_remoteLocalName, 4, 1, Qt::AlignRight);
+    remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_MAX_BLOCK), "Largest data transfer")), 5, 0, Qt::AlignLeft);
+    remoteLay->addWidget(spinBox_remoteMaxBlock, 5, 1, Qt::AlignRight);
+    lay->addWidget(remoteGroup);
+
     dlg.layout()->addLayout(lay);      
     dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);
     // prevent dlg.exec()'s implicit font update from resetting preview font stretches
@@ -456,13 +495,36 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
             app.appOptions.logicChannelDivider = ck_channelDivider->isChecked();
             bAppChanged = true;
         }
-        if (bAppChanged){
+        bool bRemoteChanged = false;
+        QString remoteLocalName = edit_remoteLocalName->text().trimmed();
+
+        if (app.appOptions.remoteTcpEnable != ck_remoteTcp->isChecked()
+            || app.appOptions.remoteTcpPort != spinBox_remotePort->value()
+            || app.appOptions.remoteBindAny != ck_remoteBindAny->isChecked()
+            || app.appOptions.remoteLocalEnable != ck_remoteLocal->isChecked()
+            || app.appOptions.remoteLocalName != remoteLocalName
+            || app.appOptions.remoteMaxBlockMB != spinBox_remoteMaxBlock->value()){
+            app.appOptions.remoteTcpEnable = ck_remoteTcp->isChecked();
+            app.appOptions.remoteTcpPort = spinBox_remotePort->value();
+            app.appOptions.remoteBindAny = ck_remoteBindAny->isChecked();
+            app.appOptions.remoteLocalEnable = ck_remoteLocal->isChecked();
+            app.appOptions.remoteLocalName = remoteLocalName;
+            app.appOptions.remoteMaxBlockMB = spinBox_remoteMaxBlock->value();
+            bRemoteChanged = true;
+        }
+
+        if (bAppChanged || bRemoteChanged){
             app.SaveApp();
+        }
+        if (bAppChanged){
             AppControl::Instance()->GetSession()->broadcast_msg(DSV_MSG_APP_OPTIONS_CHANGED);
+        }
+        if (bRemoteChanged){
+            AppControl::Instance()->GetSession()->broadcast_msg(DSV_MSG_REMOTE_OPTIONS_CHANGED);
         }
         
         if (bFontChanged){
-            if (!bAppChanged){
+            if (!bAppChanged && !bRemoteChanged){
                 app.SaveApp();
             }
             AppControl::Instance()->GetSession()->broadcast_msg(DSV_MSG_FONT_OPTIONS_CHANGED);

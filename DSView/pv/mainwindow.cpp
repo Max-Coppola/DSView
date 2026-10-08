@@ -2399,6 +2399,11 @@ namespace pv
                 calc_min_height();            
                 break;
             }
+            case DSV_MSG_REMOTE_OPTIONS_CHANGED:
+            {
+                restart_remote();
+                break;
+            }
             case DSV_MSG_APP_OPTIONS_CHANGED:
             {
                 update_title_bar_text();

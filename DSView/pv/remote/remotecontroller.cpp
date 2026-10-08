@@ -91,7 +91,10 @@ void RemoteController::register_commands()
 
 QString RemoteController::start(const RemoteOptions &opt)
 {
-    stop();
+    // Open connections stay: a client can change the listening options
+    // without losing its own session.
+    _server->close();
+    _listen_summary.clear();
     _options = opt;
 
     QStringList parts;

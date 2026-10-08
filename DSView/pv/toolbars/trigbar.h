@@ -46,16 +46,33 @@ class TrigBar : public QToolBar, public IUiWindow
     Q_OBJECT
 
 public:
+    enum DockKind
+    {
+        DOCK_TRIGGER = 0,
+        DOCK_PROTOCOL,
+        DOCK_MEASURE,
+        DOCK_SEARCH,
+    };
+
     explicit TrigBar(SigSession *session, QWidget *parent = 0);
     ~TrigBar();
     void reload();
     void update_view_status();
+
+    // The dock and split buttons without a click, for the remote interface.
+    // A dock the current mode has no button for is not available.
+    bool dock_available(int dock);
+    bool dock_shown(int dock);
+    void set_dock_shown(int dock, bool show);
+    bool dso_split_available();
+    void set_dso_split(bool split);
 
 private:
     void retranslateUi();
     void reStyle();
     DockOptions* getDockOptions();
     void update_checked_status();
+    bool* dock_flag(int dock);
 
      //IUiWindow
     void UpdateLanguage() override;

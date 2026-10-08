@@ -229,53 +229,25 @@ void TrigBar::reStyle()
 void TrigBar::protocol_clicked()
 {  
     if (_protocol_button.isVisible() && _protocol_button.isEnabled())
-    {
-        DockOptions *opt = getDockOptions();
-        opt->decodeDock = !opt->decodeDock;
-        sig_protocol(opt->decodeDock);
-        AppConfig::Instance().SaveFrame();
-
-        update_checked_status();
-    }
+        set_dock_shown(DOCK_PROTOCOL, !dock_shown(DOCK_PROTOCOL));
 }
 
 void TrigBar::trigger_clicked()
 {
     if (_trig_button.isVisible() && _trig_button.isEnabled())
-    {
-        DockOptions *opt = getDockOptions();
-        opt->triggerDock = !opt->triggerDock;
-        sig_trigger(opt->triggerDock);
-        AppConfig::Instance().SaveFrame();
-
-        update_checked_status();
-    }
+        set_dock_shown(DOCK_TRIGGER, !dock_shown(DOCK_TRIGGER));
 }
 
 void TrigBar::measure_clicked()
 {   
     if (_measure_button.isVisible() && _measure_button.isEnabled())
-    {
-        DockOptions *opt = getDockOptions();
-        opt->measureDock = !opt->measureDock;
-        sig_measure(opt->measureDock);
-        AppConfig::Instance().SaveFrame();
-
-        update_checked_status();
-    }
+        set_dock_shown(DOCK_MEASURE, !dock_shown(DOCK_MEASURE));
 }
 
 void TrigBar::search_clicked()
 {
     if (_search_button.isVisible() && _search_button.isEnabled())
-    {   
-        DockOptions *opt = getDockOptions();
-        opt->searchDock = !opt->searchDock;
-        sig_search(opt->searchDock);
-        AppConfig::Instance().SaveFrame();
-
-        update_checked_status();
-    }  
+        set_dock_shown(DOCK_SEARCH, !dock_shown(DOCK_SEARCH));
 }
 
 void TrigBar::dso_split_clicked()
@@ -284,6 +256,69 @@ void TrigBar::dso_split_clicked()
     {
         sig_dso_split(_dso_split_button.isChecked());
     }
+}
+
+bool* TrigBar::dock_flag(int dock)
+{
+    DockOptions *opt = getDockOptions();
+
+    switch (dock)
+    {
+    case DOCK_TRIGGER:  return &opt->triggerDock;
+    case DOCK_PROTOCOL: return &opt->decodeDock;
+    case DOCK_MEASURE:  return &opt->measureDock;
+    case DOCK_SEARCH:   return &opt->searchDock;
+    }
+    return NULL;
+}
+
+bool TrigBar::dock_available(int dock)
+{
+    switch (dock)
+    {
+    case DOCK_TRIGGER:  return _trig_action->isVisible();
+    case DOCK_PROTOCOL: return _protocol_action->isVisible();
+    case DOCK_MEASURE:  return _measure_action->isVisible();
+    case DOCK_SEARCH:   return _search_action->isVisible();
+    }
+    return false;
+}
+
+bool TrigBar::dock_shown(int dock)
+{
+    bool *flag = dock_flag(dock);
+    return flag != NULL && *flag;
+}
+
+void TrigBar::set_dock_shown(int dock, bool show)
+{
+    bool *flag = dock_flag(dock);
+    if (flag == NULL || *flag == show)
+        return;
+
+    *flag = show;
+
+    switch (dock)
+    {
+    case DOCK_TRIGGER:  sig_trigger(show);  break;
+    case DOCK_PROTOCOL: sig_protocol(show); break;
+    case DOCK_MEASURE:  sig_measure(show);  break;
+    case DOCK_SEARCH:   sig_search(show);   break;
+    }
+
+    AppConfig::Instance().SaveFrame();
+    update_checked_status();
+}
+
+bool TrigBar::dso_split_available()
+{
+    return _dso_split_action->isVisible();
+}
+
+void TrigBar::set_dso_split(bool split)
+{
+    _dso_split_button.setChecked(split);
+    sig_dso_split(split);
 }
 
 void TrigBar::reload()
