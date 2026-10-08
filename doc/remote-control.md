@@ -10,7 +10,7 @@ the GUI, so the window always shows the current state, and you can keep using th
 
 The servers are off by default.
 
-- **Options dialog.** Open the display options (gear button of the trigger bar). In **Remote control (SCPI)**:
+- **Options dialog.** Open **Display > Options** in the toolbar. In **Remote control (SCPI)**:
 
   | Setting | Default | |
   |---|---|---|

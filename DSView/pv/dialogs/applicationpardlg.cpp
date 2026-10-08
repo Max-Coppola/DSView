@@ -119,9 +119,14 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     DSDialog dlg(parent, true, true);
     dlg.setTitle(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DISPLAY_OPTIONS), "Display options"));
 
+    // Two columns: the logic analyzer group on the left, the rest on the
+    // right, so the dialog fits on small screens.
     QVBoxLayout *lay = new QVBoxLayout();
-    lay->setContentsMargins(0,10,0,20);
+    lay->setContentsMargins(0,0,0,0);
     lay->setSpacing(8);
+    QVBoxLayout *rightLay = new QVBoxLayout();
+    rightLay->setContentsMargins(0,0,0,0);
+    rightLay->setSpacing(8);
 
     //show config
     AppConfig &app = AppConfig::Instance(); 
@@ -355,7 +360,7 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     dsoLay->addWidget(spinBox_dsoLineWidth, 1, 1, Qt::AlignRight);
     dsoLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DSO_PERSISTENCE), "Persistence (fade-out time)")), 2, 0, Qt::AlignLeft);
     dsoLay->addWidget(spinBox_dsoPersistence, 2, 1, Qt::AlignRight);
-    lay->addWidget(dsoGroup);
+    rightLay->addWidget(dsoGroup);
 
     //UI
     QGroupBox *uiGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_UI), "UI"));
@@ -372,7 +377,7 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     uiLay->addWidget(ck_antialias, 2, 1, Qt::AlignRight);
     uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DONT_ASK_SAVE_ON_EXIT), "Do not ask to save captured data")), 3, 0, Qt::AlignLeft);
     uiLay->addWidget(ck_dontAskSaveOnExit, 3, 1, Qt::AlignRight);
-    lay->addWidget(uiGroup);
+    rightLay->addWidget(uiGroup);
 
     //Remote control
     QCheckBox *ck_remoteTcp = new QCheckBox();
@@ -410,9 +415,16 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     remoteLay->addWidget(edit_remoteLocalName, 4, 1, Qt::AlignRight);
     remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_MAX_BLOCK), "Largest data transfer")), 5, 0, Qt::AlignLeft);
     remoteLay->addWidget(spinBox_remoteMaxBlock, 5, 1, Qt::AlignRight);
-    lay->addWidget(remoteGroup);
+    rightLay->addWidget(remoteGroup);
 
-    dlg.layout()->addLayout(lay);      
+    lay->addStretch(1);
+    rightLay->addStretch(1);
+    QHBoxLayout *columns = new QHBoxLayout();
+    columns->setContentsMargins(0,10,0,20);
+    columns->setSpacing(8);
+    columns->addLayout(lay);
+    columns->addLayout(rightLay);
+    dlg.layout()->addLayout(columns);
     dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);
     // prevent dlg.exec()'s implicit font update from resetting preview font stretches
     label_minSample->setObjectName("__LOCKED_FONT_MINSAMPLE");
