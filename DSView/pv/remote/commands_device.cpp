@@ -413,16 +413,18 @@ void register_device_commands(CommandRegistry &r, RemoteController *ctl)
         if (!ok)
             throw ScpiException(SCPI_EXECUTION_ERROR, error);
 
-        // The demo device restarts its capture when its pattern changes.
+        // Choosing a protocol pattern of the demo device loads its data with
+        // a capture, as in the GUI; *OPC waits for it and its decoders.
         if (app.session->is_working())
-            ctx.controller()->end_operation(ctx.controller()->begin_operation(ctx.connection(), "capture"));
+            ctx.controller()->begin_operation(ctx.connection(), "capture");
     }, [](CommandContext &ctx){
         ctx.require(1, 1);
         query_option(ctx, find_key(ctx, 0));
     }, "<option>,<value>");
 
-    // Every key the driver publishes for the active mode, and the command
-    // that sets it. UNMAPPED marks a key no command covers.
+    // Every key the driver publishes for the active mode, the command that
+    // sets it and the key's display name, which is also its name in a
+    // profile. UNMAPPED marks a key no command covers.
     r.add(":DEVice:KEYS", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
         DeviceAgent *dev = ctx.app().device;
         std::set<int> keys;
@@ -436,12 +438,17 @@ void register_device_commands(CommandRegistry &r, RemoteController *ctl)
         QStringList lines;
         for (int key : keys){
             const DeviceKey *k = key_by_id(key);
+            QString line;
             if (k == NULL)
-                lines.append(QString("%1,UNMAPPED").arg(key));
+                line = QString("%1,UNMAPPED").arg(key);
             else if (k->kind == KEY_COMMAND)
-                lines.append(QString("%1,%2").arg(k->name, k->command));
+                line = QString("%1,%2").arg(k->name, k->command);
             else
-                lines.append(QString("%1,:DEVice:OPTion %2").arg(k->name, QString(k->mnemonic).toUpper()));
+                line = QString("%1,:DEVice:OPTion %2").arg(k->name, QString(k->mnemonic).toUpper());
+
+            const struct sr_config_info *info = dev->get_config_info(key);
+            line += "," + quote_string(info != NULL && info->name != NULL ? QString(info->name) : QString());
+            lines.append(line);
         }
         ctx.reply_block((lines.join("\n") + "\n").toUtf8());
     });

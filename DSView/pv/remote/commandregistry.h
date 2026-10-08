@@ -108,7 +108,14 @@ public:
     }
 
     inline int count() const{
+        _params_seen = true;
         return (int)_unit.params.size();
+    }
+
+    // Whether the handler looked at its parameters; one that did not takes
+    // none, and the dispatcher refuses extra ones (-108).
+    inline bool params_seen() const{
+        return _params_seen;
     }
 
     inline bool has(int i) const{
@@ -163,6 +170,7 @@ private:
     std::vector<int>    _suffixes;
     QByteArray          _reply;
     bool                _has_reply;
+    mutable bool        _params_seen;
     std::shared_ptr<DeferredReply> _deferred;
 };
 

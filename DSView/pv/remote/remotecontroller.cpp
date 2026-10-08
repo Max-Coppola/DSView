@@ -268,6 +268,14 @@ ExecResult RemoteController::execute(RemoteConnection *conn, const ScpiUnit &uni
         else
             cmd->set(ctx);
 
+        if (!ctx.params_seen() && !unit.params.empty()){
+            if (ctx.deferred()){
+                ctx.deferred()->fail(SCPI_PARAMETER_NOT_ALLOWED);
+                return res;
+            }
+            throw ScpiException(SCPI_PARAMETER_NOT_ALLOWED);
+        }
+
         if (ctx.deferred()){
             res.deferred = ctx.deferred();
         }

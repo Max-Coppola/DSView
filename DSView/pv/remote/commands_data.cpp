@@ -182,21 +182,30 @@ static QString export_id(int format)
     return format == DATA_VCD ? "vcd" : "csv";
 }
 
+// The text formats go through the File > Export code, which takes every
+// enabled channel and, outside LOGIC mode, the whole capture.
+static void check_request(const DataSettings &ds, const RawRequest &req)
+{
+    if (ds.format == DATA_RAW)
+        return;
+    if (!ds.sources.isEmpty())
+        throw ScpiException(SCPI_SETTINGS_CONFLICT, "CSV and VCD include every enabled channel; set :DATA:SOURce ALL");
+    if (req.mode != LOGIC && (ds.start != 0 || ds.stop != 0))
+        throw ScpiException(SCPI_SETTINGS_CONFLICT, "a sample range applies to LOGIC data only");
+    if (req.mode != LOGIC && ds.format == DATA_VCD)
+        throw ScpiException(SCPI_SETTINGS_CONFLICT, "VCD is for LOGIC data only");
+}
+
 static void read_data(CommandContext &ctx)
 {
     RemoteController *ctl = ctx.controller();
     DataSettings &ds = ctx.connection()->data_settings();
     RawRequest req = make_request(ctx);
 
+    check_request(ds, req);
+
     if (ds.format != DATA_RAW)
     {
-        if (!ds.sources.isEmpty())
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, "CSV and VCD include every enabled channel; set :DATA:SOURce ALL");
-        if (req.mode != LOGIC && (ds.start != 0 || ds.stop != 0))
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, "a sample range applies to LOGIC data only");
-        if (req.mode != LOGIC && ds.format == DATA_VCD)
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, "VCD is for LOGIC data only");
-
         StoreJob *job = new StoreJob(ctx.app().session, ctl);
         QBuffer *buf = new QBuffer(job);
         buf->open(QIODevice::WriteOnly);
@@ -257,6 +266,7 @@ static uint64_t estimate_size(CommandContext &ctx)
 {
     DataSettings &ds = ctx.connection()->data_settings();
     RawRequest req = make_request(ctx);
+    check_request(ds, req);
     uint64_t n = req.stop - req.start;
     uint64_t nch = req.channels.size();
 
@@ -386,6 +396,7 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":DATA:PREamble", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
         RawRequest req = make_request(ctx);
+        check_request(ctx.connection()->data_settings(), req);
         QJsonDocument doc(preamble(ctx, req));
         ctx.reply(QString::fromUtf8(doc.toJson(QJsonDocument::Compact)));
     });

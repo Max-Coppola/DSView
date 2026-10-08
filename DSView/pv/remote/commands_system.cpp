@@ -457,9 +457,11 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.controller()->set_rw_lock(ctx.connection(), false);
     }, NULL);
 
+    // From any connection, so a second client can give the GUI back when
+    // the one that locked it hangs.
     r.add(":SYSTem:LOCal", CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(0, 0);
-        ctx.controller()->set_rw_lock(ctx.connection(), false);
+        ctx.controller()->set_rw_lock(NULL, false);
     }, NULL);
 
     //------------------------------------------------------------ calibration

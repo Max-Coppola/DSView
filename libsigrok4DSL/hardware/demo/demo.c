@@ -1555,8 +1555,10 @@ static int receive_data_logic(int fd, int revents, const struct sr_dev_inst *sdi
 
         if(vdev->logic_mem_limit)
         {
-            uint16_t target_packet = (LOGIC_BLOCK_LEN/vdev->packet_len);
-            if(vdev->logci_cur_packet_num % target_packet == 0)
+            // 64-bit: at low sample rates the quotient is a multiple of
+            // 65536 and a 16-bit copy of it would be 0.
+            uint64_t target_packet = (LOGIC_BLOCK_LEN/vdev->packet_len);
+            if(target_packet == 0 || vdev->logci_cur_packet_num % target_packet == 0)
             {
                 vdev->logic_sel_probe_num = rand()%vdev->enabled_probes+1;
                 memset(vdev->logic_sel_probe_list,0,vdev->enabled_probes);

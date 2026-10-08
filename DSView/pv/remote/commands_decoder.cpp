@@ -421,6 +421,10 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
         if (!trace->commit_settings(error))
             throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
 
+        // The dialog decodes again only when something changed; APPLy
+        // always does, and the stack skips the work unless flagged.
+        trace->decoder()->set_options_changed(true);
+
         if (ctx.app().session->redecode(ctx.suffix())){
             ctx.controller()->begin_operation(ctx.connection(), "decode");
             ctx.controller()->end_after_decoding("decode");
@@ -474,6 +478,18 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
     }, [](CommandContext &ctx){
         ctx.reply_string(decoder_trace(ctx)->get_name());
     }, "\"<label>\"");
+
+    // Position in the view's list of channels and decoders, as
+    // :CHANnel<n>:ORDer.
+    r.add(":DECoder#:ORDer", CMD_LOGIC, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        AppHandles &app = ctx.app();
+        view::DecodeTrace *trace = decoder_trace(ctx);
+        int count = (int)ordered_traces(app).size();
+        move_trace(app, trace, (int)ctx.integer(0, 0, count - 1));
+    }, [](CommandContext &ctx){
+        ctx.reply_int(trace_position(ctx.app(), decoder_trace(ctx)));
+    }, "<position>");
 
     r.add(":DECoder#:COLor", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);

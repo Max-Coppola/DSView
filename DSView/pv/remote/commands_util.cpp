@@ -21,6 +21,7 @@
 #include "remoteconnection.h"
 
 #include <QDir>
+#include <algorithm>
 #include <QFileInfo>
 
 #include "../sigsession.h"
@@ -29,6 +30,8 @@
 #include "../view/logicsignal.h"
 #include "../view/dsosignal.h"
 #include "../view/analogsignal.h"
+#include "../view/decodetrace.h"
+#include "../view/view.h"
 
 namespace pv {
 namespace remote {
@@ -71,6 +74,52 @@ view::DsoSignal* find_dso_signal(AppHandles &app, int index)
 view::AnalogSignal* find_analog_signal(AppHandles &app, int index)
 {
     return static_cast<view::AnalogSignal*>(find_typed(app, index, SR_CHANNEL_ANALOG));
+}
+
+std::vector<view::Trace*> ordered_traces(AppHandles &app)
+{
+    // As View::signals_changed(): decoders without a place come first.
+    std::vector<view::Trace*> unplaced;
+    std::vector<view::Trace*> list;
+
+    for (view::DecodeTrace *t : app.session->get_decode_signals()){
+        if (t->get_view_index() == -1)
+            unplaced.push_back(t);
+        else
+            list.push_back(t);
+    }
+    for (view::Signal *s : app.session->get_signals())
+        list.push_back(s);
+
+    std::stable_sort(list.begin(), list.end(), [](view::Trace *a, view::Trace *b){
+        return a->get_view_index() < b->get_view_index();
+    });
+    list.insert(list.begin(), unplaced.begin(), unplaced.end());
+    return list;
+}
+
+int trace_position(AppHandles &app, view::Trace *trace)
+{
+    std::vector<view::Trace*> list = ordered_traces(app);
+    auto it = std::find(list.begin(), list.end(), trace);
+    return it == list.end() ? -1 : (int)(it - list.begin());
+}
+
+void move_trace(AppHandles &app, view::Trace *trace, int position)
+{
+    std::vector<view::Trace*> list = ordered_traces(app);
+    auto it = std::find(list.begin(), list.end(), trace);
+    if (it == list.end())
+        return;
+
+    list.erase(it);
+    position = std::max(0, std::min(position, (int)list.size()));
+    list.insert(list.begin() + position, trace);
+
+    // Header::mouseReleaseEvent() numbers them the same way after a drag.
+    for (size_t i = 0; i < list.size(); i++)
+        list[i]->set_view_index((int)i);
+    app.view->update_all_trace_postion();
 }
 
 void require_idle(AppHandles &app)

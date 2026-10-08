@@ -260,6 +260,8 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
 
     // The name in the channel header (LOGIC and ANALOG; DSO names are
     // fixed in the GUI).
+    // Not in DSO mode: DSView finds a DSO channel's profile settings by its
+    // name, so a renamed one would no longer load them.
     r.add(":CHANnel#:LABel", CMD_LOGIC | CMD_ANALOG, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
@@ -290,35 +292,17 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.reply_string(find_signal(ctx.app(), ctx.suffix())->get_colour().name().toUpper());
     }, "\"#RRGGBB\"");
 
-    // Position in the channel list of the view (drag in the header).
+    // Position in the view's list of channels and decoders (drag in the
+    // header).
     r.add(":CHANnel#:ORDer", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         view::Signal *target = find_logic_signal(app, ctx.suffix());
-
-        std::vector<view::Signal*> list;
-        for (view::Signal *s : app.session->get_signals())
-            list.push_back(s);
-        std::stable_sort(list.begin(), list.end(), [](view::Signal *a, view::Signal *b){
-            return a->get_view_index() < b->get_view_index();
-        });
-
-        int pos = (int)ctx.integer(0, 0, (qint64)list.size() - 1);
-        list.erase(std::find(list.begin(), list.end(), target));
-        list.insert(list.begin() + pos, target);
-
-        for (size_t i = 0; i < list.size(); i++)
-            list[i]->set_view_index((int)i);
-        app.view->update_all_trace_postion();
+        int count = (int)ordered_traces(app).size();
+        move_trace(app, target, (int)ctx.integer(0, 0, count - 1));
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
-        view::Signal *target = find_logic_signal(app, ctx.suffix());
-        int pos = 0;
-        for (view::Signal *s : app.session->get_signals()){
-            if (s->get_view_index() < target->get_view_index())
-                pos++;
-        }
-        ctx.reply_int(pos);
+        ctx.reply_int(trace_position(app, find_logic_signal(app, ctx.suffix())));
     }, "<position>");
 
     //------------------------------------------------------------ V/div

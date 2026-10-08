@@ -33,6 +33,7 @@
 namespace pv {
 
 namespace view {
+class Trace;
 class Signal;
 class LogicSignal;
 class DsoSignal;
@@ -64,6 +65,12 @@ view::Signal* find_signal(AppHandles &app, int index);
 view::LogicSignal* find_logic_signal(AppHandles &app, int index);
 view::DsoSignal* find_dso_signal(AppHandles &app, int index);
 view::AnalogSignal* find_analog_signal(AppHandles &app, int index);
+
+// The logic channels and decoders in the order the view shows them (LOGIC
+// mode; dragging in the header reorders both together).
+std::vector<view::Trace*> ordered_traces(AppHandles &app);
+int trace_position(AppHandles &app, view::Trace *trace);
+void move_trace(AppHandles &app, view::Trace *trace, int position);
 
 // Throws -221 while a capture runs, -200 while data is being saved.
 void require_idle(AppHandles &app);

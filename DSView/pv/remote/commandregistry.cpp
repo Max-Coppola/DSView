@@ -57,7 +57,8 @@ void DeferredReply::fail(int code, const QString &detail)
 
 CommandContext::CommandContext(RemoteController *ctl, RemoteConnection *conn,
                                const ScpiUnit &unit, const std::vector<int> &suffixes)
-    : _ctl(ctl), _conn(conn), _unit(unit), _suffixes(suffixes), _has_reply(false)
+    : _ctl(ctl), _conn(conn), _unit(unit), _suffixes(suffixes), _has_reply(false),
+      _params_seen(false)
 {
 }
 
