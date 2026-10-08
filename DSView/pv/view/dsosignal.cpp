@@ -909,111 +909,180 @@ void DsoSignal::paint_mid(QPainter &p, int left, int right, QColor fore, QColor 
                 pixels_offset, samples_per_pixel, enabled_channels);
         }
 
-        sr_status status;
-        memset(&status, 0, sizeof(status));
+        update_measure();
+    }
+}
 
-        // Whether the device gave us a usable status block at all. A device
-        // whose firmware never fills one (or whose status read failed for
-        // this frame) leaves this FALSE - the waveform still draws, since
-        // that comes from the streamed samples, but every hardware-derived
-        // measurement below is absent. The software fallback further down
-        // must therefore run OUTSIDE this branch, or such a device can never
-        // produce a single measurement and the whole status bar reads "--".
-        const bool hw_status_valid = session->dso_status_is_valid();
+void DsoSignal::update_measure()
+{
+    const int index = get_index();
 
-        if (hw_status_valid) {
-            status = session->get_dso_status();
-        }
+    if (_data->empty() || !_data->has_data(index))
+        return;
 
-        const bool hw_measure_valid = hw_status_valid && status.measure_valid;
+    const uint16_t enabled_channels = _data->get_channel_num();
+    const double samplerate = _data->samplerate();
+    const int hw_offset = get_hw_offset();
 
-        if (hw_status_valid) {
-            _mValid = true;
+    sr_status status;
+    memset(&status, 0, sizeof(status));
 
-            if (status.measure_valid) {
-                _min = (index == 0) ? status.ch0_min : status.ch1_min;
-                _max = (index == 0) ? status.ch0_max : status.ch1_max;
+    // Whether the device gave us a usable status block at all. A device
+    // whose firmware never fills one (or whose status read failed for
+    // this frame) leaves this FALSE - the waveform still draws, since
+    // that comes from the streamed samples, but every hardware-derived
+    // measurement below is absent. The software fallback further down
+    // must therefore run OUTSIDE this branch, or such a device can never
+    // produce a single measurement and the whole status bar reads "--".
+    const bool hw_status_valid = session->dso_status_is_valid();
 
-                _level_valid = (index == 0) ? status.ch0_level_valid : status.ch1_level_valid;
-                _low = (index == 0) ? status.ch0_low_level : status.ch1_low_level;
-                _high = (index == 0) ? status.ch0_high_level : status.ch1_high_level;
+    if (hw_status_valid) {
+        status = session->get_dso_status();
+    }
 
-                const uint32_t count  = (index == 0) ? status.ch0_cyc_cnt : status.ch1_cyc_cnt;
-                const bool plevel = (index == 0) ? status.ch0_plevel : status.ch1_plevel;
-                const bool startXORend = (index == 0) ? (status.ch0_cyc_llen == 0) : (status.ch1_cyc_llen == 0);
-                uint16_t total_channels = g_slist_length(session->get_device()->get_channels());
+    const bool hw_measure_valid = hw_status_valid && status.measure_valid;
 
-                if (total_channels == 1 && _data->is_file()){
-                    total_channels++;
-                }
-                
-                const double tfactor = (total_channels / enabled_channels) * SR_GHZ(1) * 1.0 / samplerate;
+    if (hw_status_valid) {
+        _mValid = true;
+
+        if (status.measure_valid) {
+            _min = (index == 0) ? status.ch0_min : status.ch1_min;
+            _max = (index == 0) ? status.ch0_max : status.ch1_max;
+
+            _level_valid = (index == 0) ? status.ch0_level_valid : status.ch1_level_valid;
+            _low = (index == 0) ? status.ch0_low_level : status.ch1_low_level;
+            _high = (index == 0) ? status.ch0_high_level : status.ch1_high_level;
+
+            const uint32_t count  = (index == 0) ? status.ch0_cyc_cnt : status.ch1_cyc_cnt;
+            const bool plevel = (index == 0) ? status.ch0_plevel : status.ch1_plevel;
+            const bool startXORend = (index == 0) ? (status.ch0_cyc_llen == 0) : (status.ch1_cyc_llen == 0);
+            uint16_t total_channels = g_slist_length(session->get_device()->get_channels());
+
+            if (total_channels == 1 && _data->is_file()){
+                total_channels++;
+            }
+            
+            const double tfactor = (total_channels / enabled_channels) * SR_GHZ(1) * 1.0 / samplerate;
  
-                double samples = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
-                _period = ((count == 0) ? 0 : samples / count) * tfactor;
+            double samples = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
+            _period = ((count == 0) ? 0 : samples / count) * tfactor;
 
-                samples = (index == 0) ? status.ch0_cyc_flen : status.ch1_cyc_flen;
-                _rise_time = ((count == 0) ? 0 : samples / ((plevel && startXORend) ? count : count + 1)) * tfactor;
-                samples = (index == 0) ? status.ch0_cyc_rlen : status.ch1_cyc_rlen;
-                _fall_time = ((count == 0) ? 0 : samples / ((!plevel && startXORend) ? count : count + 1)) * tfactor;
+            samples = (index == 0) ? status.ch0_cyc_flen : status.ch1_cyc_flen;
+            _rise_time = ((count == 0) ? 0 : samples / ((plevel && startXORend) ? count : count + 1)) * tfactor;
+            samples = (index == 0) ? status.ch0_cyc_rlen : status.ch1_cyc_rlen;
+            _fall_time = ((count == 0) ? 0 : samples / ((!plevel && startXORend) ? count : count + 1)) * tfactor;
 
-                samples = (index == 0) ? (status.ch0_plevel ? status.ch0_cyc_plen - status.ch0_cyc_llen :
-                                                              status.ch0_cyc_tlen - status.ch0_cyc_plen + status.ch0_cyc_llen) :
-                                         (status.ch1_plevel ? status.ch1_cyc_plen - status.ch1_cyc_llen :
-                                                              status.ch1_cyc_tlen - status.ch1_cyc_plen + status.ch1_cyc_llen);
-                _high_time = ((count == 0) ? 0 : samples / count) * tfactor;
+            samples = (index == 0) ? (status.ch0_plevel ? status.ch0_cyc_plen - status.ch0_cyc_llen :
+                                                          status.ch0_cyc_tlen - status.ch0_cyc_plen + status.ch0_cyc_llen) :
+                                     (status.ch1_plevel ? status.ch1_cyc_plen - status.ch1_cyc_llen :
+                                                          status.ch1_cyc_tlen - status.ch1_cyc_plen + status.ch1_cyc_llen);
+            _high_time = ((count == 0) ? 0 : samples / count) * tfactor;
 
-                samples = (index == 0) ? status.ch0_cyc_tlen + status.ch0_cyc_llen : status.ch1_cyc_flen + status.ch1_cyc_llen;
-                _burst_time = samples * tfactor;
+            samples = (index == 0) ? status.ch0_cyc_tlen + status.ch0_cyc_llen : status.ch1_cyc_flen + status.ch1_cyc_llen;
+            _burst_time = samples * tfactor;
 
-                _pcount = count + (plevel & !startXORend);
-                _rms = (index == 0) ? status.ch0_acc_square : status.ch1_acc_square;
-                _rms = sqrt(_rms / _data->get_sample_count());
-                _mean = (index == 0) ? status.ch0_acc_mean : status.ch1_acc_mean;
-                _mean = hw_offset - _mean / _data->get_sample_count();
-            }
+            _pcount = count + (plevel & !startXORend);
+            _rms = (index == 0) ? status.ch0_acc_square : status.ch1_acc_square;
+            _rms = sqrt(_rms / _data->get_sample_count());
+            _mean = (index == 0) ? status.ch0_acc_mean : status.ch1_acc_mean;
+            _mean = hw_offset - _mean / _data->get_sample_count();
         }
+    }
 
-        // The hardware's own cycle/level measurement engine can fail to
-        // evaluate a channel correctly - most commonly because that channel's
-        // trigger is misconfigured (the trigger comparator and the
-        // auto-measurement level detection share the same hardware path) -
-        // and some devices report no status block at all. The displayed
-        // waveform is unaffected either way, since it is just the raw
-        // streamed samples, so fall back to a software measurement derived
-        // from those samples.
-        if (!hw_measure_valid || !_level_valid || _period == 0) {
-            if (!_soft_measure_logged) {
-                // Log the raw hardware fields behind the fallback decision
-                // (not just the fact of it), so it is possible to tell
-                // whether the device genuinely found no valid cycle
-                // (count/levels read 0), reports invalid despite having
-                // usable-looking counters, or produced no status at all.
-                const uint32_t count = (index == 0) ? status.ch0_cyc_cnt : status.ch1_cyc_cnt;
-                const uint32_t tlen = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
-                const uint8_t lvl_high = (index == 0) ? status.ch0_high_level : status.ch1_high_level;
-                const uint8_t lvl_low = (index == 0) ? status.ch0_low_level : status.ch1_low_level;
-                dsv_info("DsoSignal: channel %d has no valid hardware cycle "
-                          "measurement (status_valid=%d, measure_valid=%d, "
-                          "level_valid=%d, cyc_cnt=%u, cyc_tlen=%u, "
-                          "high_level=%u, low_level=%u, max=%u, min=%u), using "
-                          "software fallback. If the device reports a status "
-                          "block at all, this channel's trigger is probably "
-                          "set wrong (the hardware measurement engine shares "
-                          "the trigger comparator, so a misconfigured trigger "
-                          "can break measurement without affecting the "
-                          "displayed waveform).",
-                          index, hw_status_valid, hw_measure_valid,
-                          _level_valid, count, tlen,
-                          lvl_high, lvl_low, _max, _min);
-                _soft_measure_logged = true;
-            }
-            compute_soft_measure(hw_offset);
+    // The hardware's own cycle/level measurement engine can fail to
+    // evaluate a channel correctly - most commonly because that channel's
+    // trigger is misconfigured (the trigger comparator and the
+    // auto-measurement level detection share the same hardware path) -
+    // and some devices report no status block at all. The displayed
+    // waveform is unaffected either way, since it is just the raw
+    // streamed samples, so fall back to a software measurement derived
+    // from those samples.
+    if (!hw_measure_valid || !_level_valid || _period == 0) {
+        if (!_soft_measure_logged) {
+            // Log the raw hardware fields behind the fallback decision
+            // (not just the fact of it), so it is possible to tell
+            // whether the device genuinely found no valid cycle
+            // (count/levels read 0), reports invalid despite having
+            // usable-looking counters, or produced no status at all.
+            const uint32_t count = (index == 0) ? status.ch0_cyc_cnt : status.ch1_cyc_cnt;
+            const uint32_t tlen = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
+            const uint8_t lvl_high = (index == 0) ? status.ch0_high_level : status.ch1_high_level;
+            const uint8_t lvl_low = (index == 0) ? status.ch0_low_level : status.ch1_low_level;
+            dsv_info("DsoSignal: channel %d has no valid hardware cycle "
+                      "measurement (status_valid=%d, measure_valid=%d, "
+                      "level_valid=%d, cyc_cnt=%u, cyc_tlen=%u, "
+                      "high_level=%u, low_level=%u, max=%u, min=%u), using "
+                      "software fallback. If the device reports a status "
+                      "block at all, this channel's trigger is probably "
+                      "set wrong (the hardware measurement engine shares "
+                      "the trigger comparator, so a misconfigured trigger "
+                      "can break measurement without affecting the "
+                      "displayed waveform).",
+                      index, hw_status_valid, hw_measure_valid,
+                      _level_valid, count, tlen,
+                      lvl_high, lvl_low, _max, _min);
+            _soft_measure_logged = true;
         }
-        else {
-            // Hardware recovered: log again if it drops out later.
-            _soft_measure_logged = false;
-        }
+        compute_soft_measure(hw_offset);
+    }
+    else {
+        // Hardware recovered: log again if it drops out later.
+        _soft_measure_logged = false;
+    }
+}
+
+double DsoSignal::measure_value(enum DSO_MEASURE_TYPE type, bool &valid)
+{
+    valid = false;
+
+    if (_data->empty() || !_mValid || _vDial == NULL || get_view_rect().height() == 0)
+        return 0;
+
+    // As get_voltage(): codes to volts, and get_time(): ns to seconds.
+    const int hw_offset = get_hw_offset();
+    const uint64_t k = _data->get_measure_voltage_factor(get_index());
+    const double data_scale = _data->get_data_scale(get_index());
+    const double v = data_scale * k * _vDial->get_factor() * DS_CONF_DSO_VDIVS
+                     / get_view_rect().height() / 1000.0;
+    const int high = _high;
+    const int low = _low;
+    const int vmax = _max;
+    const int vmin = _min;
+
+    valid = true;
+
+    switch(type) {
+    case DSO_MS_AMPT: valid = _level_valid; return (high - low) * v;
+    case DSO_MS_VHIG: valid = _level_valid; return (hw_offset - low) * v;
+    case DSO_MS_VLOW: valid = _level_valid; return (hw_offset - high) * v;
+    case DSO_MS_VP2P: return (vmax - vmin) * v;
+    case DSO_MS_VMAX: return (hw_offset - vmin) * v;
+    case DSO_MS_VMIN: return (hw_offset - vmax) * v;
+    case DSO_MS_PERD: return _period / 1e9;
+    case DSO_MS_FREQ: valid = _period != 0; return valid ? 1e9 / _period : 0;
+    case DSO_MS_VRMS: return _rms * v;
+    case DSO_MS_VMEA: return _mean * v;
+    case DSO_MS_NOVR:
+        valid = _level_valid && high != low;
+        return valid ? (vmax - high) * 100.0 / (high - low) : 0;
+    case DSO_MS_POVR:
+        valid = _level_valid && high != low;
+        return valid ? (low - vmin) * 100.0 / (high - low) : 0;
+    case DSO_MS_PDUT:
+        valid = _level_valid && _period != 0;
+        return valid ? _high_time / _period * 100 : 0;
+    case DSO_MS_NDUT:
+        valid = _level_valid && _period != 0;
+        return valid ? 100 - _high_time / _period * 100 : 0;
+    case DSO_MS_PWDT: valid = _level_valid; return _high_time / 1e9;
+    case DSO_MS_NWDT: valid = _level_valid; return (_period - _high_time) / 1e9;
+    case DSO_MS_RISE: valid = _level_valid; return _rise_time / 1e9;
+    case DSO_MS_FALL: valid = _level_valid; return _fall_time / 1e9;
+    case DSO_MS_BRST: valid = _level_valid; return _burst_time / 1e9;
+    case DSO_MS_PCNT: valid = _level_valid; return (double)_pcount;
+    default:
+        valid = false;
+        return 0;
     }
 }
 

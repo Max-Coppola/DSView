@@ -244,6 +244,15 @@ public:
 
     QString get_measure(enum DSO_MEASURE_TYPE type);
 
+    // Works out the automatic measurements from the device status, or from
+    // the samples when the device has none. Painting does this every time;
+    // the remote interface calls it to read fresh values.
+    void update_measure();
+
+    // A measurement in SI units (V, s, Hz, %, count); valid false where the
+    // status bar shows "--".
+    double measure_value(enum DSO_MEASURE_TYPE type, bool &valid);
+
     QRectF get_rect(DsoSetRegions type, int y, int right);
 
     bool mouse_press(int right, const QPoint pt);

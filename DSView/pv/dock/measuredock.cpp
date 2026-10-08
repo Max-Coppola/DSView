@@ -786,6 +786,103 @@ void MeasureDock::set_cursor_btn_color(QPushButton *btn, QColor cursorColor, QCo
     btn->setStyleSheet(style);
 }
 
+int MeasureDock::measure_row_count(bool edge)
+{
+    auto rows = get_mode_rows();
+    return (int)(edge ? rows->_edge_row_list.size() : rows->_dist_row_list.size());
+}
+
+bool MeasureDock::add_measure_row(bool edge)
+{
+    int before = measure_row_count(edge);
+    if (edge)
+        add_edge_measure();
+    else
+        add_dist_measure();
+    return measure_row_count(edge) > before;
+}
+
+bool MeasureDock::remove_measure_row(bool edge, int index)
+{
+    auto rows = get_mode_rows();
+    auto &list = edge ? rows->_edge_row_list : rows->_dist_row_list;
+    if (index < 0 || index >= (int)list.size())
+        return false;
+
+    list.erase(list.begin() + index);
+    if (edge)
+        build_edge_pannel();
+    else
+        build_dist_pannel();
+    adjusLabelSize();
+    return true;
+}
+
+bool MeasureDock::set_measure_row(bool edge, int index, int cursor1, int cursor2, int channel)
+{
+    auto rows = get_mode_rows();
+    auto &list = edge ? rows->_edge_row_list : rows->_dist_row_list;
+    if (index < 0 || index >= (int)list.size())
+        return false;
+
+    cursor_row_info &inf = list[index];
+
+    if (edge){
+        // The row's channel is a position in its combo box, which lists the
+        // enabled logic channels.
+        int pos = -1;
+        for (int i = 0; inf.box != NULL && i < inf.box->count(); i++){
+            if (inf.box->itemText(i).toInt() == channel)
+                pos = i;
+        }
+        if (pos < 0)
+            return false;
+        inf.channelIndex = pos;
+    }
+
+    inf.cursor1 = cursor1;
+    inf.cursor2 = cursor2;
+
+    if (edge){
+        build_edge_pannel();
+        update_edge();
+    }
+    else{
+        build_dist_pannel();
+        update_dist();
+    }
+    adjusLabelSize();
+    return true;
+}
+
+void MeasureDock::get_measure_row(bool edge, int index, int &cursor1, int &cursor2, int &channel, QString &result)
+{
+    auto rows = get_mode_rows();
+    auto &list = edge ? rows->_edge_row_list : rows->_dist_row_list;
+    cursor1 = cursor2 = channel = -1;
+    result.clear();
+    if (index < 0 || index >= (int)list.size())
+        return;
+
+    cursor_row_info &inf = list[index];
+    cursor1 = inf.cursor1;
+    cursor2 = inf.cursor2;
+    if (edge && inf.box != NULL && inf.channelIndex < inf.box->count())
+        channel = inf.box->itemText(inf.channelIndex).toInt();
+    if (inf.r_label != NULL)
+        result = inf.r_label->text().trimmed();
+}
+
+void MeasureDock::set_floating_measure(bool enable)
+{
+    _fen_checkBox->setChecked(enable);
+}
+
+bool MeasureDock::floating_measure()
+{
+    return _fen_checkBox->isChecked();
+}
+
 QComboBox* MeasureDock::create_probe_selector(QWidget *parent)
 {
     DsComboBox *selector = new DsComboBox(parent);

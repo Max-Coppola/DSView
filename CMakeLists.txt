@@ -407,6 +407,7 @@ set(DSView_SOURCES
     DSView/pv/utility/formatting.cpp
     DSView/pv/storejob.cpp
     DSView/pv/data/decode/annotationtable.cpp
+    DSView/pv/view/dsoanalysis.cpp
     DSView/pv/remote/scpi.cpp
     DSView/pv/remote/commandregistry.cpp
     DSView/pv/remote/remoteconnection.cpp

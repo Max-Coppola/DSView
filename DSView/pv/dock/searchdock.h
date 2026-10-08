@@ -77,6 +77,25 @@ private:
     void UpdateTheme() override;
     void UpdateFont() override;
 
+public:
+    // For the remote interface. The pattern maps logic channel indexes to
+    // one of X 0 1 R F C, as the search dialog does.
+    void set_pattern(const std::map<uint16_t, QString> &pattern);
+
+    inline const std::map<uint16_t, QString>& pattern(){
+        return _pattern;
+    }
+
+    // A search without the progress dialog and message boxes: runs on the
+    // calling thread from the view's search position. On success pos is the
+    // match, to pass to found() on the GUI thread.
+    bool search(bool next, int64_t &pos, QString &error);
+    void found(int64_t pos);
+
+    inline bool is_busy(){
+        return _is_busy;
+    }
+
 public slots:
     void on_previous();
     void on_next();

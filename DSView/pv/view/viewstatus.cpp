@@ -256,6 +256,25 @@ void ViewStatus::set_measure(unsigned int index, bool canceled,
     update();
 }
 
+void ViewStatus::measure_slot(int index, int &sig_index, int &type)
+{
+    sig_index = -1;
+    type = DSO_MS_BEGIN;
+    if (index >= 0 && index < (int)_mrects.size()){
+        sig_index = std::get<1>(_mrects[index]);
+        type = (int)std::get<2>(_mrects[index]);
+    }
+}
+
+void ViewStatus::clear_measure(int index)
+{
+    if (index >= 0 && index < (int)_mrects.size()){
+        std::get<1>(_mrects[index]) = -1;
+        std::get<2>(_mrects[index]) = DSO_MS_BEGIN;
+    }
+    update();
+}
+
 QJsonArray ViewStatus::get_session()
 {
     QJsonArray measureVar;

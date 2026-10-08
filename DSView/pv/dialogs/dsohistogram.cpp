@@ -31,7 +31,7 @@
 #include "../sigsession.h"
 #include "../view/dsosignal.h"
 #include "../data/dsosnapshot.h"
-#include "../data/dsoedgedetect.h"
+#include "../view/dsoanalysis.h"
 #include "../ui/langresource.h"
 
 using namespace std;
@@ -321,50 +321,13 @@ void DsoHistogram::compute()
         return;
     }
 
-    data::DsoSnapshot *data = dsoSig->data();
-    if (data == NULL || data->empty()) {
+    const view::DsoHistogram h = view::dso_histogram(dsoSig, _session->cur_snap_samplerate());
+    if (!h.valid) {
         _stats_label->setText(
             L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_NO_DATA),
                 "No captured data. Run an acquisition first."));
         return;
     }
-
-    const uint64_t total = data->get_sample_count();
-    const uint8_t *buf = data->get_samples(0, 0, dsoSig->get_index());
-    if (total < 2 || buf == NULL) {
-        _stats_label->setText(
-            L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_NO_DATA),
-                "No captured data. Run an acquisition first."));
-        return;
-    }
-
-    // Raw-sample -> millivolt conversion, mirroring DsoSignal::get_voltage().
-    const int hw_offset = dsoSig->get_hw_offset();
-    const double k = data->get_measure_voltage_factor(dsoSig->get_index());
-    const double data_scale = data->get_data_scale(dsoSig->get_index());
-    const double vfactor = dsoSig->get_vDial()->get_factor();
-    const int vrect_h = dsoSig->get_view_rect().height();
-    const double vscale = (vrect_h > 0)
-        ? data_scale * k * vfactor * DS_CONF_DSO_VDIVS / vrect_h : 0.0;
-
-    // Keep the dialog responsive on very deep captures.
-    const uint64_t MaxSamples = 8000000;
-    const uint64_t n = min<uint64_t>(total, MaxSamples);
-
-    auto volt = [&](uint64_t i) -> double {
-        return (hw_offset - (double)buf[i]) * vscale;
-    };
-
-    // --- value (amplitude) histogram + stats ---
-    double vmin = 1e300, vmax = -1e300, vsum = 0;
-    for (uint64_t i = 0; i < n; i++) {
-        const double v = volt(i);
-        vmin = min(vmin, v);
-        vmax = max(vmax, v);
-        vsum += v;
-    }
-    const double vmean = vsum / n;
-    const double vspan = (vmax > vmin) ? (vmax - vmin) : 1.0;
 
     // Selected display unit (values are computed in mV): factor + precision.
     const double vfac = _unit_combobox->itemData(
@@ -372,34 +335,10 @@ void DsoHistogram::compute()
     const QString vunit = _unit_combobox->currentText();
     const int vprec = (vfac < 1.0) ? 4 : 2;   // more decimals when showing V
 
-    const int NBINS = 128;
-    QVector<double> vbins(NBINS, 0.0);
-    for (uint64_t i = 0; i < n; i++) {
-        int b = (int)((volt(i) - vmin) / vspan * (NBINS - 1));
-        b = max(0, min(NBINS - 1, b));
-        vbins[b] += 1.0;
-    }
-    _value_plot->set_data(vbins, vmin * vfac, vmax * vfac, vunit,
+    _value_plot->set_data(QVector<double>(h.value_bins.begin(), h.value_bins.end()),
+        h.vmin * vfac, h.vmax * vfac, vunit,
         L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_VALUE), "Value distribution"),
-        true, vmean * vfac);
-
-    // --- timing (jitter) histogram + stats ---
-    // Use the analysed snapshot's own sample rate (this is what the waveform
-    // painter uses); cur_snap_samplerate() reads the capture buffer, which can
-    // read back as 0 for the view buffer and silently disable jitter analysis.
-    double samplerate = data->samplerate();
-    if (samplerate <= 0)
-        samplerate = _session->cur_snap_samplerate();
-    const double dt_ns = (samplerate > 0) ? 1e9 / samplerate : 0.0;
-
-    // Detect edges directly on the raw ADC samples (0..255). This keeps the
-    // jitter measurement independent of the voltage scaling, which can read
-    // back as zero in some states and would otherwise flatten the signal.
-    // (Fully qualified: the local variable "data" above shadows the "data"
-    // namespace within this function.)
-    const pv::data::DsoEdgeSet edge_set = pv::data::dso_detect_edges(
-        n, [&](uint64_t i) -> double { return (double)buf[i]; });
-    const std::vector<uint64_t> &edges = edge_set.rising;
+        true, h.vmean * vfac);
 
     // Build the statistics as a two-column table (metric | value) so the
     // amplitude and timing figures line up and read cleanly.
@@ -418,57 +357,32 @@ void DsoHistogram::compute()
     QString stats = "<table width='100%' cellspacing='4'>";
     stats += row(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL), "Channel"),
                  "CH" + dsoSig->get_name());
-    stats += row("Samples", QString::number(n));
+    stats += row("Samples", QString::number(h.samples));
     stats += sep();
-    stats += row("Vmax", vstr(vmax));
-    stats += row("Vmin", vstr(vmin));
-    stats += row("Vpp",  vstr(vmax - vmin));
-    stats += row("Vmean", vstr(vmean));
+    stats += row("Vmax", vstr(h.vmax));
+    stats += row("Vmin", vstr(h.vmin));
+    stats += row("Vpp",  vstr(h.vmax - h.vmin));
+    stats += row("Vmean", vstr(h.vmean));
 
-    if (edges.size() >= 3 && dt_ns > 0) {
-        std::vector<double> periods;   // ns
-        periods.reserve(edges.size() - 1);
-        for (size_t e = 1; e < edges.size(); e++)
-            periods.push_back((edges[e] - edges[e - 1]) * dt_ns);
-
-        double pmin = 1e300, pmax = -1e300, psum = 0;
-        for (double p : periods) {
-            pmin = min(pmin, p);
-            pmax = max(pmax, p);
-            psum += p;
-        }
-        const double pmean = psum / periods.size();
-        double var = 0;
-        for (double p : periods)
-            var += (p - pmean) * (p - pmean);
-        const double pstd = sqrt(var / periods.size());   // RMS jitter
-        const double ppk = pmax - pmin;                     // pk-pk jitter
-
-        const int TBINS = 128;
-        QVector<double> tbins(TBINS, 0.0);
-        const double pspan = (pmax > pmin) ? (pmax - pmin) : 1.0;
-        for (double p : periods) {
-            int b = (int)((p - pmin) / pspan * (TBINS - 1));
-            b = max(0, min(TBINS - 1, b));
-            tbins[b] += 1.0;
-        }
-        _time_plot->set_data(tbins, pmin, pmax, "ns",
+    if (h.have_jitter) {
+        _time_plot->set_data(QVector<double>(h.period_bins.begin(), h.period_bins.end()),
+            h.pmin, h.pmax, "ns",
             L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_PERIOD),
                 "Period distribution (jitter)"),
-            true, pmean);
+            true, h.pmean);
 
         stats += sep();
-        stats += row("Edges", QString::number((qulonglong)edges.size()));
-        stats += row("Mean period", fmt_time_ns(pmean));
-        stats += row("Frequency", fmt_freq_hz(1e9 / pmean));
-        stats += row("RMS jitter", fmt_time_ns(pstd));
-        stats += row("Pk-pk jitter", fmt_time_ns(ppk));
+        stats += row("Edges", QString::number((qulonglong)h.edges));
+        stats += row("Mean period", fmt_time_ns(h.pmean));
+        stats += row("Frequency", fmt_freq_hz(1e9 / h.pmean));
+        stats += row("RMS jitter", fmt_time_ns(h.rms_jitter));
+        stats += row("Pk-pk jitter", fmt_time_ns(h.pk_jitter));
     } else {
         stats += sep();
         stats += QString("<tr><td colspan='2'>%1</td></tr>").arg(
             L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_NO_JITTER),
                 "Not enough edges for jitter analysis."));
-        stats += row("Edges found", QString::number((qulonglong)edges.size()));
+        stats += row("Edges found", QString::number((qulonglong)h.edges));
     }
 
     stats += "</table>";

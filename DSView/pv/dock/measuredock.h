@@ -116,6 +116,20 @@ private:
     void adjust_form_size(QWidget *wid);
     row_list_item* get_mode_rows();
 
+public:
+    // The distance and edge rows, for the remote interface. Cursors are
+    // numbered as in the GUI (1 = Cursor1), -1 for none; edge rows also
+    // count on a logic channel.
+    int measure_row_count(bool edge);
+    bool add_measure_row(bool edge);
+    bool remove_measure_row(bool edge, int index);
+    bool set_measure_row(bool edge, int index, int cursor1, int cursor2, int channel);
+    void get_measure_row(bool edge, int index, int &cursor1, int &cursor2, int &channel, QString &result);
+
+    // The "Enable floating measurement" checkbox.
+    void set_floating_measure(bool enable);
+    bool floating_measure();
+
 private slots:
     void goto_cursor();
     void add_dist_measure();

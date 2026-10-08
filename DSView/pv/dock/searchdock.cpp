@@ -287,26 +287,77 @@ void SearchDock::on_set()
     connect(_session->device_event_object(), SIGNAL(device_updated()), &dlg, SLOT(reject()));
 
     if (dlg.exec()) {
-        std::map<uint16_t, QString> new_pattern = dlg.get_pattern();
+        set_pattern(dlg.get_pattern());
+    }
+}
 
-        QString search_label;
-        for (auto& iter:new_pattern) {
-            iter.second.remove(QChar(' '), Qt::CaseInsensitive);
-            iter.second = iter.second.toUpper();
-            search_label.push_back(iter.second);
-        }
+void SearchDock::set_pattern(const std::map<uint16_t, QString> &pattern)
+{
+    std::map<uint16_t, QString> new_pattern = pattern;
 
-        _search_value->setText(search_label);
-        QFontMetrics fm = this->fontMetrics();
-        //fm.width(search_label)
-        int tw = fm.boundingRect(search_label).width();
-        _search_value->setFixedWidth(tw + _search_button->width()+20);
+    QString search_label;
+    for (auto& iter:new_pattern) {
+        iter.second.remove(QChar(' '), Qt::CaseInsensitive);
+        iter.second = iter.second.toUpper();
+        search_label.push_back(iter.second);
+    }
 
-        if (new_pattern != _pattern) {
-            _view.set_search_pos(_view.get_search_pos(), false);
-            _pattern = new_pattern;
+    _search_value->setText(search_label);
+    QFontMetrics fm = this->fontMetrics();
+    //fm.width(search_label)
+    int tw = fm.boundingRect(search_label).width();
+    _search_value->setFixedWidth(tw + _search_button->width()+20);
+
+    if (new_pattern != _pattern) {
+        _view.set_search_pos(_view.get_search_pos(), false);
+        _pattern = new_pattern;
+    }
+}
+
+bool SearchDock::search(bool next, int64_t &pos, QString &error)
+{
+    if (_is_busy){
+        error = "a search is running";
+        return false;
+    }
+
+    const auto logic_snapshot = dynamic_cast<data::LogicSnapshot*>(_session->get_snapshot(SR_CHANNEL_LOGIC));
+    if (logic_snapshot == NULL || logic_snapshot->empty()) {
+        error = "no sample data";
+        return false;
+    }
+
+    const int64_t end = logic_snapshot->get_sample_count() - 1;
+
+    if (next){
+        pos = _view.get_search_pos() + _view.get_search_hit();
+        if (pos >= end){
+            error = "the search cursor is at the end";
+            return false;
         }
     }
+    else{
+        pos = _view.get_search_pos();
+        if (pos == 0){
+            error = "the search cursor is at the start";
+            return false;
+        }
+        pos -= _view.get_search_hit();
+    }
+
+    _is_cancel = false;
+    _is_busy = true;
+    bool ret = logic_snapshot->pattern_search(0, end, pos, _pattern, next);
+    _is_busy = false;
+
+    if (!ret)
+        error = "pattern not found";
+    return ret;
+}
+
+void SearchDock::found(int64_t pos)
+{
+    _view.set_search_pos(pos, true);
 }
 
 void SearchDock::UpdateLanguage()

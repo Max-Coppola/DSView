@@ -54,6 +54,14 @@ public:
 
     QJsonArray get_session();
     void load_session(QJsonArray meausre_array, int version);
+
+    // The measurement slots of the DSO status bar, for the remote
+    // interface: channel index -1 marks an empty slot.
+    inline int measure_slot_count(){
+        return (int)_mrects.size();
+    }
+    void measure_slot(int index, int &sig_index, int &type);
+    void clear_measure(int index);
     void set_capture_status(bool triggered, int progess);
 
 public slots:
