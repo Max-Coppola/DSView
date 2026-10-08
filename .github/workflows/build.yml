@@ -140,6 +140,9 @@ jobs:
           # `encodings` module, which no Qt-focused deploy tool knows about).
           ./linuxdeploy --appdir "${GITHUB_WORKSPACE}/AppDir" --plugin qt
 
+          # The remote control servers need Qt6Network.
+          ls "${GITHUB_WORKSPACE}"/AppDir/usr/lib/libQt6Network.so*
+
           # Belt-and-suspenders: linuxdeploy-plugin-qt's own dependency scan
           # already bundles libpython*.so (verified locally), but guard with
           # an existence check rather than assume it always will - a plain
@@ -188,6 +191,44 @@ jobs:
         with:
           name: DSView-linux-appimage
           path: '*.AppImage'
+
+  remote-tests:
+    name: Remote control tests (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake git pkg-config \
+            qt6-base-dev qt6-qpa-plugins libqt6svg6-dev libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
+            libglib2.0-dev zlib1g-dev libusb-1.0-0-dev libboost-dev libfftw3-dev \
+            python3-dev python3-pip libudev-dev
+          python3 -m pip install --user pytest pyvisa pyvisa-py
+
+      - name: Build and install
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j "$(nproc)"
+          cmake --install build --prefix "${RUNNER_TEMP}/dsview"
+
+      # DSView runs with its demo device and Qt's offscreen platform, and
+      # is driven over TCP, the local socket and pyvisa.
+      - name: Run the SCPI tests
+        env:
+          DSVIEW_BIN: ${{ runner.temp }}/dsview/bin/DSView
+          DSVIEW_TEST_KEEP: "1"
+        run: python3 -m pytest tests/remote -v -p no:cacheprovider
+
+      - name: Upload DSView log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: remote-tests-log
+          path: /tmp/dsview-remote-test-*/dsview.log
 
   windows:
     name: Windows (MSYS2)
@@ -292,6 +333,9 @@ jobs:
             [ "$new" -eq 0 ] && break
           done
 
+          # The remote control servers need Qt6Network.
+          test -f dsview-dist/Qt6Network.dll
+
       - name: Package as zip
         run: |
           cd dsview-dist
@@ -331,7 +375,7 @@ jobs:
 
   release:
     name: Publish latest pre-release
-    needs: [linux, windows]
+    needs: [linux, windows, remote-tests]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
