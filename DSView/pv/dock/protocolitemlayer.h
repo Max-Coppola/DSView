@@ -22,6 +22,7 @@
 #pragma once
 
 #include <QHBoxLayout>
+#include <QStringList>
 #include <QPushButton>
 #include <QLabel>
 #include <QString>
@@ -64,6 +65,10 @@ public:
     }
 
     void enable_format(bool flag);
+
+    // The entries of the format combo box and the selected one.
+    QStringList formats();
+    QString format();
 
     void set_label_name(QString name);
 

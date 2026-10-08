@@ -88,11 +88,27 @@ public:
     void reset_view();
     void update_view_status();
 
+    // For the remote interface. Decoders are numbered from 0 in the order of
+    // this dock's list, which is also SigSession::get_decode_signals().
+    QStringList protocol_catalog();
+    // As the add button does for id (a stacked decoder brings its base
+    // decoders), but without the options dialog.
+    bool add_protocol(const QString &id, QString &error);
+    int protocol_count();
+    QString protocol_id(int index);
+    // As the delete button does, without the confirmation.
+    bool remove_protocol(int index);
+    QStringList protocol_formats(int index);
+    QString protocol_format(int index);
+    void set_protocol_format(int index, const QString &format);
+
 private:
     void retranslateUi();
     void reStyle();
     int get_protocol_index_by_id(QString id);
     static QString parse_protocol_id(const char *id);
+    bool resolve_protocol(const QString &id, QString &base_id,
+                          std::list<pv::data::decode::Decoder*> &sub_decoders, QString &error);
     int get_output_protocol_by_id(QString id);
 
     static int decoder_name_cmp(const void *a, const void *b);

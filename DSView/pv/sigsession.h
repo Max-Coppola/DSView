@@ -231,6 +231,15 @@ public:
     }
 
     void rst_decoder(int index); 
+
+    // Decodes again with the decoder's current settings, as rst_decoder()
+    // does after its dialog. False when there is no data or a capture runs.
+    bool redecode(int index);
+
+    // A decode task is queued or running.
+    inline bool is_decoding(){
+        return _is_decoding;
+    }
     void rst_decoder_by_key_handel(void *handel);
 
     inline pv::data::DecoderModel* get_decoder_model(){

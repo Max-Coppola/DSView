@@ -144,6 +144,21 @@ public:
 
 	bool create_popup(bool isnew);
 
+    // The options dialog without the dialog, for the remote interface.
+    // set_decode_cursors() picks the start and end cursors by key (0 for
+    // the start or end of the data) and stages the range; commit_settings()
+    // is the dialog's OK. It fails when a required channel is unassigned.
+    void set_decode_cursors(uint64_t cursor1, uint64_t cursor2);
+    bool commit_settings(QString &error);
+
+    inline uint64_t decode_cursor1(){
+        return _decode_cursor1;
+    }
+
+    inline uint64_t decode_cursor2(){
+        return _decode_cursor2;
+    }
+
 protected:
     void paint_type_options(QPainter &p, int right, const QPoint pt, QColor fore);
 

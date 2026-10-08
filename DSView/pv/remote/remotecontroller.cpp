@@ -24,6 +24,7 @@
 
 #include <QApplication>
 #include <QFileInfo>
+#include <QTimer>
 #include <QWidget>
 #include <QDockWidget>
 #include <algorithm>
@@ -352,11 +353,11 @@ void RemoteController::OnMessage(int msg)
         // In repeat and loop mode a capture never ends by itself: one frame
         // completes the operation.
         if (!_app.session->is_single_mode())
-            end_operations("capture");
+            end_after_decoding("capture");
         break;
 
     case DSV_MSG_END_COLLECT_WORK:
-        end_operations("capture");
+        end_after_decoding("capture");
         break;
 
     case DSV_MSG_CURRENT_DEVICE_DETACHED:
@@ -364,6 +365,36 @@ void RemoteController::OnMessage(int msg)
         end_operations("capture", SCPI_HARDWARE_MISSING, "device changed");
         break;
     }
+}
+
+// The decoders run on the captured data right after a capture; an
+// operation counts as complete once they are done too.
+void RemoteController::end_after_decoding(const QString &kind)
+{
+    if (!_app.session->is_decoding()){
+        end_operations(kind);
+        return;
+    }
+
+    std::vector<int> ids;
+    for (const Operation &op : _operations){
+        if (op.kind == kind)
+            ids.push_back(op.id);
+    }
+    if (ids.empty())
+        return;
+
+    QTimer *timer = new QTimer(this);
+    SigSession *session = _app.session;
+    connect(timer, &QTimer::timeout, [this, timer, session, ids](){
+        if (session->is_decoding())
+            return;
+        timer->stop();
+        timer->deleteLater();
+        for (int id : ids)
+            end_operation(id);
+    });
+    timer->start(50);
 }
 
 //------------------------------------------------------------ GUI lock

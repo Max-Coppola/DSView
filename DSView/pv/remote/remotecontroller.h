@@ -100,6 +100,9 @@ public:
     // when the device stops.
     void end_operations(const QString &kind, int code = 0, const QString &detail = QString());
 
+    // As end_operations(), once the decoders have finished with the data.
+    void end_after_decoding(const QString &kind);
+
     // Disables the toolbars while a remote job reads the capture, so the
     // user cannot start a new capture underneath it. Nests.
     void block_gui(bool block);

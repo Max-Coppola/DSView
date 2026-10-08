@@ -159,6 +159,19 @@ void ProtocolItemLayer::LoadFormatSelect(bool bSingle)
     _format_combox->setDisabled(!flag);
  }
 
+QStringList ProtocolItemLayer::formats()
+{
+    QStringList list;
+    for (int i = 0; i < _format_combox->count(); i++)
+        list.append(_format_combox->itemText(i));
+    return list;
+}
+
+QString ProtocolItemLayer::format()
+{
+    return _format_combox->currentText();
+}
+
  void ProtocolItemLayer::set_label_name(QString name)
  {
     _protocol_label->setText(name);

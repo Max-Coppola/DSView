@@ -301,13 +301,33 @@ void ProtocolDock::on_add_protocol()
         return;
     }
 
-    int dex = this->get_protocol_index_by_id(_selected_protocol_id);
-    assert(dex >= 0);
+    QString pro_id;
+    QString error;
+    std::list<data::decode::Decoder*> sub_decoders;
+
+    if (!resolve_protocol(_selected_protocol_id, pro_id, sub_decoders, error)){
+        MsgBox::Show(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_ERROR), "error"), 
+                     L_S(STR_PAGE_MSG, S_ID(IDS_MSG_FIND_BASE_DECODER_ERROR), "find the base decoder error!"));
+        return;
+    }
+
+    add_protocol_by_id(pro_id, false, sub_decoders);
+}
+
+// A decoder stacked on another one is added on top of the chain of base
+// decoders down to one that reads logic data.
+bool ProtocolDock::resolve_protocol(const QString &id, QString &base_id,
+                                    std::list<data::decode::Decoder*> &sub_decoders, QString &error)
+{
+    int dex = this->get_protocol_index_by_id(id);
+    if (dex < 0){
+        error = "no decoder " + id + "; see :DECoder:CATalog?";
+        return false;
+    }
 
     //check the base protocol
     srd_decoder *const dec = (srd_decoder *)(_decoderInfoList[dex]->_data_handle);
     QString pro_id(dec->id);
-    std::list<data::decode::Decoder*> sub_decoders;
     
     assert(dec->inputs);
 
@@ -341,18 +361,95 @@ void ProtocolDock::on_add_protocol()
     }
 
     if (pro_id == ""){
-        MsgBox::Show(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_ERROR), "error"), 
-                     L_S(STR_PAGE_MSG, S_ID(IDS_MSG_FIND_BASE_DECODER_ERROR), "find the base decoder error!"));
-
         for(auto sub: sub_decoders){
             delete sub;
         }
         sub_decoders.clear();
-
-        return;
+        error = "no base decoder found for " + id;
+        return false;
     }
 
-    add_protocol_by_id(pro_id, false, sub_decoders);
+    base_id = pro_id;
+    return true;
+}
+
+QStringList ProtocolDock::protocol_catalog()
+{
+    QStringList list;
+    for (auto item : _decoderInfoList){
+        srd_decoder *dec = (srd_decoder *)(item->_data_handle);
+        list.append(QString(dec->id));
+    }
+    return list;
+}
+
+bool ProtocolDock::add_protocol(const QString &id, QString &error)
+{
+    QString base_id;
+    std::list<data::decode::Decoder*> sub_decoders;
+
+    if (!resolve_protocol(id, base_id, sub_decoders, error))
+        return false;
+
+    if (!add_protocol_by_id(base_id, true, sub_decoders)){
+        for(auto sub: sub_decoders){
+            delete sub;
+        }
+        error = "the decoder could not be added";
+        return false;
+    }
+    return true;
+}
+
+int ProtocolDock::protocol_count()
+{
+    return (int)_protocol_lay_items.size();
+}
+
+QString ProtocolDock::protocol_id(int index)
+{
+    if (index < 0 || index >= protocol_count())
+        return QString();
+    return _protocol_lay_items[index]->m_protocolId;
+}
+
+bool ProtocolDock::remove_protocol(int index)
+{
+    if (index < 0 || index >= protocol_count())
+        return false;
+
+    auto it = _protocol_lay_items.begin() + index;
+    auto lay = (*it); 
+    void *key_handel = lay->get_protocol_key_handel();
+    _protocol_lay_items.erase(it);
+    DESTROY_QT_LATER(lay);
+    _session->remove_decoder_by_key_handel(key_handel);     
+    protocol_updated();
+    adjustPannelSize();
+    return true;
+}
+
+QStringList ProtocolDock::protocol_formats(int index)
+{
+    if (index < 0 || index >= protocol_count())
+        return QStringList();
+    return _protocol_lay_items[index]->formats();
+}
+
+QString ProtocolDock::protocol_format(int index)
+{
+    if (index < 0 || index >= protocol_count())
+        return QString();
+    return _protocol_lay_items[index]->format();
+}
+
+void ProtocolDock::set_protocol_format(int index, const QString &format)
+{
+    if (index < 0 || index >= protocol_count())
+        return;
+    auto lay = _protocol_lay_items[index];
+    lay->SetProtocolFormat(format.toUtf8().data());
+    OnProtocolFormatChanged(format, lay);
 }
 
 bool ProtocolDock::add_protocol_by_id(QString id, bool silent, std::list<pv::data::decode::Decoder*> &sub_decoders)

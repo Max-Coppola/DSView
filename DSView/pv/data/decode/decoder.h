@@ -101,6 +101,15 @@ public:
 
     bool commit();
 
+    // The latest settings, staged by set_*() or already committed.
+    inline const std::map<std::string, GVariant*>& staged_options(){
+        return _options_back;
+    }
+
+    inline const std::map<const srd_channel*, int>& staged_probes(){
+        return _probes_back;
+    }
+
     inline int get_channel_type(const srd_channel* ch){
         return ch->type;
     }

@@ -1763,13 +1763,26 @@ namespace pv
             return;
         }
 
+        redecode(index);
+    }
+
+    bool SigSession::redecode(int index)
+    {
+        auto trace = get_decoder_trace(index);
+
+        if (trace == NULL){
+            return false;
+        }
+
         if (have_view_data() && !is_working())
         {
             remove_decode_task(trace); // remove old task
             trace->decoder()->clear();
             add_decode_task(trace);
             data_updated();
+            return true;
         }
+        return false;
     }
 
     void SigSession::rst_decoder_by_key_handel(void *handel)

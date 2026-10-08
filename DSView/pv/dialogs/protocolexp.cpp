@@ -35,6 +35,7 @@
 #include "../data/decoderstack.h"
 #include "../data/decode/row.h"
 #include "../data/decode/annotation.h"
+#include "../data/decode/annotationtable.h"
 #include "../view/decodetrace.h"
 #include "../data/decodermodel.h"
 #include "../config/appconfig.h"
@@ -235,7 +236,6 @@ void ProtocolExp::save_proc()
     // out.setGenerateByteOrderMark(true); // UTF-8 without BOM
     int row_num = 0;
     ExportRowInfo row_inf_arr[EXPORT_DEC_ROW_COUNT_MAX];
-    std::vector<Annotation*> annotations_arr[EXPORT_DEC_ROW_COUNT_MAX];
 
     for (std::list<QCheckBox *>::const_iterator i = _row_sel_list.begin();
          i != _row_sel_list.end(); i++)
@@ -275,96 +275,19 @@ void ProtocolExp::save_proc()
         }
     }
 
-    //get annotation list
-    uint64_t total_ann_count = 0;
-
-    for (int i=0; i<row_num; i++)
-    {
-        decoder_stack->get_annotation_subset(annotations_arr[i], *row_inf_arr[i].row,
-                                         0, decoder_stack->sample_count() - 1);
-        total_ann_count += (uint64_t)annotations_arr[i].size();
-        sort(annotations_arr[i].begin(), annotations_arr[i].end(), compare_ann_index);  
-        row_inf_arr[i].read_index = 0;
+    std::vector<AnnotationTableRow> rows;
+    for (int i=0; i<row_num; i++){
+        AnnotationTableRow r;
+        r.title = row_inf_arr[i].title;
+        r.row = row_inf_arr[i].row;
+        rows.push_back(r);
     }
 
-    //title
-    QString title_str;
-
-    for (int i=0; i<row_num; i++) {
-        if (i > 0 && i < row_num){
-            title_str.append(",");
-        }
-        title_str.append(row_inf_arr[i].title);
-    }
-
-    out << QString("%1,%2,%3\n")
-            .arg("Id")
-            .arg("Time[ns]")
-            .arg(title_str);
-
-    uint64_t write_row_dex = 0;
-    uint64_t write_ann_num = 0;
-    double ns_per_sample = SR_SEC(1) * 1.0 / decoder_stack->samplerate();
-    uint64_t sample_index = 0;
-    uint64_t sample_index1 = 0;
-
-    while (write_ann_num < total_ann_count && !_export_cancel)
-    {    
-        bool bFirtColumn = true;
-
-        for (int i=0; i<row_num; i++)
-        {   
-            if (row_inf_arr[i].read_index >= annotations_arr[i].size())
-                continue;
-            
-            Annotation *ann = annotations_arr[i].at(row_inf_arr[i].read_index);
-            sample_index1 = ann->start_sample();
-
-            if (bFirtColumn || sample_index1 < sample_index){
-                sample_index = sample_index1;
-                bFirtColumn = false;
-            }
-        }
-
-        QString ann_row_str;
-
-        for (int i=0; i<row_num; i++)
-        {   
-            if (i > 0 && i < row_num){
-                ann_row_str.append(",");
-            }
-
-            if (row_inf_arr[i].read_index >= annotations_arr[i].size())
-                continue;
-            
-            Annotation *ann = annotations_arr[i].at(row_inf_arr[i].read_index);           
-
-            if (ann->start_sample() == sample_index){
-                ann_row_str.append(ann->annotations().at(0));
-                row_inf_arr[i].read_index++;
-                write_ann_num++;
-            }
-        }
-
-        write_row_dex++;
-
-        out << QString("%1,%2,%3\n")
-                       .arg(QString::number(write_row_dex))
-                       .arg(QString::number(sample_index * ns_per_sample, 'f', 2))
-                       .arg(ann_row_str);
-
-        emit export_progress(write_ann_num * 100 / total_ann_count);
-    }
+    write_annotation_table(decoder_stack, rows, out, [this](int percent){
+        emit export_progress(percent);
+    }, &_export_cancel);
 
     file.close();
-}
-
-bool ProtocolExp::compare_ann_index(const data::decode::Annotation *a, 
-                    const data::decode::Annotation *b)
-{   
-    assert(a);
-    assert(b);
-    return a->start_sample() < b->start_sample();
 }
 
 } // namespace dialogs

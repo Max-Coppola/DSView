@@ -103,6 +103,10 @@ public:
     // suffixed keywords from the left.
     int suffix(int index = 0) const;
 
+    inline int suffix_count() const{
+        return (int)_suffixes.size();
+    }
+
     inline int count() const{
         return (int)_unit.params.size();
     }
