@@ -10,6 +10,14 @@ The sigrok project aims at creating a portable, cross-platform, Free/Libre/Open-
 
 This fork tracks upstream DSView and adds the following.
 
+## Remote control
+
+- **SCPI over TCP and a local socket** — scripts and lab-automation tools (pyvisa and others) can drive a
+  running DSView: start and stop captures, save and export, transfer captured data, and change the settings
+  the GUI offers, from device options and triggers to decoders, measurements and display options (the few
+  exceptions are listed in the documentation). The GUI stays open and shows every change. Off by default; turn it on in the display options or with `--remote`.
+  See [doc/remote-control.md](doc/remote-control.md).
+
 ## Oscilloscope
 
 - **Histogram** — value and period histograms with jitter statistics, from the captured waveform.

@@ -45,7 +45,7 @@ def test_single_capture(logic):
     short_capture(logic)
     points = capture(logic)
     assert points >= 100000
-    assert logic.query(":TRIGger:STATus?") in ("TRIG", "STOP", "WAIT", "AUTO")
+    assert logic.query(":TRIGger:STATus?") in ("TD", "STOP", "WAIT")
 
 
 def test_run_stop(logic):

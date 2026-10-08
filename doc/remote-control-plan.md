@@ -1,6 +1,8 @@
 # Remote control over a socket (SCPI): implementation plan
 
-Status: draft, revision 2. Nothing here is implemented yet.
+Status: implemented (revision 3). The user documentation is [remote-control.md](remote-control.md); the
+tests are in `tests/remote`. Where the implementation differs from this plan, the section
+"Implementation notes" at the end says how and why.
 
 ## Goal and decisions
 
@@ -518,10 +520,79 @@ Each phase builds, ships and passes the coverage test for the areas it includes.
   If that changes, restrict it to a configured directory.
 - Line-length, queue and block-size limits keep a client from making DSView allocate unbounded memory.
 
-## Open questions
+## Decisions on the open questions
 
-1. **Channel numbering.** The plan uses DSView's 0-based indexes (`CHANnel0` = CH0, as on screen). Most
-   oscilloscopes start at `CHANnel1`. Is 0-based acceptable?
-2. **Exclusions.** Is the exclusions list above acceptable?
-3. **Profile format on the wire.** `:SYSTem:SETup?` returns DSView's `.dsc` JSON as a block. Is that
-   acceptable, or should `*LRN?` also return a replayable list of SCPI commands?
+These were taken as proposed, as no other answer came:
+
+1. **Channel numbering** is 0-based (`CHANnel0` = CH0, as on screen). Stages, decoders, decoder layers and rows
+   are 0-based too. Cursors, measure dock rows, DSO measurement slots and reference waveforms are 1-based,
+   because the GUI numbers them from 1 (Cursor1, Measure1, …).
+2. **Exclusions** are the list above, with additions (see below).
+3. **No `*LRN?`.** `:SYSTem:SETup?` returns the profile JSON, and `:SYSTem:SETup <block>` applies it.
+
+## Implementation notes
+
+What differs from the plan, and why.
+
+**Structure.**
+
+- There is no single settings table. Each area registers its commands in its own file
+  (`pv/remote/commands_*.cpp`) through a small `CommandRegistry`; `:SYSTem:HELP:HEADers?` lists them all, with
+  their parameters. The coverage checks run against the device's keys and the profile instead (next point).
+- Coverage is checked in the integration tests rather than by a debug-only widget query:
+  `:DEVice:KEYS?` must map every key the driver publishes for each mode (and names each key as profiles do),
+  and every field of a profile must have a command. A new driver key or profile field without one fails CI.
+- The save and export dialogs are unchanged. `StoreJob` does what `StoreProgress` does, without the dialog,
+  and the remote commands use it.
+- The parser has no separate Qt Test target. The Python suite tests it through the socket (`test_protocol.py`),
+  and DSView runs on Qt's offscreen platform instead of under `xvfb-run`.
+
+**Protocol.**
+
+- SCPI multipliers: `M` is milli, `MA` is mega, `MHZ` is megahertz. `100M` is therefore 0.1, not 100 million.
+- Structured replies (`:DATA:PREamble?`, `:SYSTem:DEVice:INFO?`, `:MEASure:HISTogram?`, `:FFT:PREamble?`,
+  `:REFerence<n>:PREamble?`) are one line of JSON.
+- `:ACQuire:RLE?` is a query only: RLE follows from the selected length, as in the GUI.
+- A continuous DSO or ANALOG `:RUN` counts as complete for `*OPC` after one frame; `*OPC` after a capture
+  also waits for the decoders to finish with its data.
+- `*RST` loads the device's default profile, as File > Default does. Without one (the demo device in LOGIC and
+  ANALOG mode) it fails with `-221`.
+- `:DECoder<n>` settings are staged until `:DECoder<n>:APPLy`, like the decoder options dialog until OK.
+  `APPLy` always decodes again, even when nothing changed.
+- The search uses one command per channel (`:SEARch:CHANnel<n>`), like the search dock.
+- `:DATA:SIZE?`, `:DATA:PREamble?` and `:DATA?` refuse the same requests: CSV and VCD take every enabled
+  channel, and outside LOGIC mode the whole capture.
+- `:SYSTem:LOCal` releases the GUI lock from any connection, so a second client can recover a GUI that a hung
+  script locked.
+- A command that takes no parameters refuses extra ones with `-108`.
+- The block-size option is `remoteMaxBlockMB`, in megabytes (default 64).
+- A port or socket that is already taken is logged, and the title bar shows only the servers that listen.
+- `:SYSTem:OPTion` also reaches the two "don't show again" flags (`showDocuments`, `showDriverHint`), which
+  live in the user history rather than in `AppOptions`.
+
+**Additions.**
+
+- `:DECoder<n>:ORDer`; `:CHANnel<n>:ORDer` orders channels and decoders together, as dragging in the header
+  does.
+- `:DISPlay:VIEW:SCALe:RANGe?` and `:DISPlay:VIEW:WIDTh?`, so a client can work out what the view shows.
+- `:HCOPy:DATA?` takes an optional format (PNG, JPEG, BMP).
+- Changing the remote options (from the dialog or with `:SYSTem:OPTion`) restarts the servers but keeps open
+  connections.
+
+**More exclusions.**
+
+| Setting | Why |
+|---|---|
+| Renaming DSO channels | DSView finds a DSO channel's profile settings by its name, so a renamed channel no longer loads them. `:CHANnel<n>:LABel` works in LOGIC and ANALOG mode. |
+| Font families (`[FontOptions]`) | Not editable in the GUI either. |
+
+**Fixes found on the way** (all reachable from the GUI too):
+
+- The demo driver divided by zero at low sample rates with captures over 500 MB (random pattern), which
+  crashed DSView.
+- The analog channel unit (`map_unit`) pointed into freed memory after it was set (demo, DSLogic and file
+  drivers).
+
+**Not tested.** The demo device covers almost everything, but these need hardware and were only checked for
+their error paths: calibration (DSCope), the DSO trigger settings, `:CHANnel<n>:AUTO`, and the 32-channel
+(`:EXT32`) trigger fields.
