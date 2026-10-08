@@ -190,44 +190,59 @@ void DevMode::on_mode_change()
     
     QAction *action = qobject_cast<QAction *>(sender());
 
-    if (_device_agent->get_work_mode() == _mode_list[action]->mode){
-        return;
+    auto it = _mode_list.find(action);
+    if (it != _mode_list.end())
+        switch_mode(it->second->mode);
+}
+
+bool DevMode::switch_mode(int mode)
+{
+    if (_device_agent->have_instance() == false)
+        return false;
+
+    if (_device_agent->get_work_mode() == mode){
+        dsv_info("Current mode is set.");
+        return true;
     }
+
+    bool found = false;
+    for (auto i = _mode_list.begin(); i != _mode_list.end(); i++){
+        if ((*i).second->mode == mode)
+            found = true;
+    }
+    if (!found)
+        return false;
 
     QString iconPath = GetIconPath();
 
-    for(auto i = _mode_list.begin();i != _mode_list.end(); i++)
-    {
-        if ((*i).first == action){
+    _session->stop_capture();            
+    _session->session_save();                                    
+    _session->switch_work_mode(mode);
 
-            int mode = (*i).second->mode;
-            if (_device_agent->get_work_mode() == mode){
-                dsv_info("Current mode is set.");
-                break;
-            }
-            
-            _session->stop_capture();            
-            _session->session_save();                                    
-            _session->switch_work_mode(mode);
+    auto *mode_name = get_mode_name(mode);
+    QString icon_fname = iconPath + "/" + QString::fromLocal8Bit(mode_name->_logo);
+    
+    _mode_btn->setIcon(QIcon(icon_fname));
+    int cur_mode = mode_name->_mode;
 
-            auto *mode_name = get_mode_name(mode);
-            QString icon_fname = iconPath + "/" + QString::fromLocal8Bit(mode_name->_logo);
-            
-            _mode_btn->setIcon(QIcon(icon_fname));
-            int cur_mode = mode_name->_mode;
-
-            if (cur_mode == LOGIC)
-                _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_LOGIC), "Logic Analyzer"));
-            else if (cur_mode == ANALOG)
-                _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_ANALOG), "Data Acquisition"));
-            else if (cur_mode == DSO)
-                _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_DSO), "Oscilloscope"));
-               
-            break;                
-        }      
-    }
+    if (cur_mode == LOGIC)
+        _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_LOGIC), "Logic Analyzer"));
+    else if (cur_mode == ANALOG)
+        _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_ANALOG), "Data Acquisition"));
+    else if (cur_mode == DSO)
+        _mode_btn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_DEVICE_MODE_DSO), "Oscilloscope"));
 
     UpdateFont();
+    return true;
+}
+
+bool DevMode::has_mode(int mode)
+{
+    for (auto i = _mode_list.begin(); i != _mode_list.end(); i++){
+        if ((*i).second->mode == mode)
+            return true;
+    }
+    return false;
 }
 
 void DevMode::on_close()

@@ -201,7 +201,8 @@ void TriggerDock::adv_trigger()
         if (stream) {
             QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STREAM_NO_AD_TRIGGER),
                                           "Stream Mode Don't Support Advanced Trigger!"));
-            MsgBox::Show(strMsg);
+            if (_prompts_enabled)
+                MsgBox::Show(strMsg);
             _simple_radioButton->setChecked(true);
         }
         else {
@@ -211,7 +212,8 @@ void TriggerDock::adv_trigger()
     else if (_session->get_device()->is_file() == false){
         QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_AD_TRIGGER_NEED_HARDWARE),
                                       "Advanced Trigger need DSLogic Hardware Support!"));
-        MsgBox::Show(strMsg);
+        if (_prompts_enabled)
+            MsgBox::Show(strMsg);
         _simple_radioButton->setChecked(true);
     }
 }
@@ -534,6 +536,36 @@ void TriggerDock::set_session(QJsonObject ses)
             lineEdit_highlight(_serial_edge_ext32_lineEdit);
         }
     }
+}
+
+QJsonValue TriggerDock::setting(const QString &key)
+{
+    return get_session().value(key);
+}
+
+void TriggerDock::set_setting(const QString &key, const QJsonValue &value)
+{
+    QJsonObject ses = get_session();
+    ses[key] = value;
+    set_session_quietly(ses);
+}
+
+void TriggerDock::set_session_quietly(QJsonObject ses)
+{
+    bool prompts = _prompts_enabled;
+    _prompts_enabled = false;
+    set_session(ses);
+    _prompts_enabled = prompts;
+}
+
+bool TriggerDock::is_advanced()
+{
+    return _adv_radioButton->isChecked();
+}
+
+int TriggerDock::position_max()
+{
+    return _position_slider->maximum();
 }
 
 void TriggerDock::setup_adv_tab()

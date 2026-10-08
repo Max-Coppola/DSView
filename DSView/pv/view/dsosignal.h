@@ -126,6 +126,10 @@ public:
     void set_vDialActive(bool active);
     bool go_vDialPre(bool manul);
     bool go_vDialNext(bool manul); 
+
+    // Steps the V/div dial to vdiv (mV, before the probe factor) the way
+    // clicks on the dial do. False if the dial has no such value.
+    bool set_vdiv(uint64_t vdiv);
     bool go_attenStep(int dir);
 
     inline dslDial *get_vDial(){
@@ -188,6 +192,10 @@ public:
      * Sets the mid-Y position of this signal.
      */
     void set_zero_vpos(int pos);
+
+    // Moves the zero marker to ratio (0 top .. 1 bottom) as dragging it
+    // does: the trigger level moves along.
+    void move_zero(double ratio);
     void set_zero_ratio(double ratio);
     double get_voltage(uint64_t index);
     QString get_voltage(double v, int p, bool scaled = false);

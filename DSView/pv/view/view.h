@@ -199,6 +199,15 @@ public:
 	 * @param scale The new view scale in seconds per pixel.
 	 * @param offset The view time offset in seconds.
 	 */
+    inline DevMode* dev_mode(){
+        return _devmode;
+    }
+
+    // The manual calibration panel while it is open, else NULL.
+    inline dialogs::Calibration* calibration_dialog(){
+        return _cali;
+    }
+
     void set_scale_offset(double scale, int64_t offset);
     void set_preScale_preOffset();
 

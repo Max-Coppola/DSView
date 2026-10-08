@@ -165,6 +165,7 @@ private:
 
     bool                _suspended;
     bool                _scheduled;
+    bool                _executing;
     std::shared_ptr<DeferredReply> _op_wait;
     bool                _op_wait_query;
     bool                _opc_armed;

@@ -522,7 +522,13 @@ QString short_form(const QString &spelled)
     int i = 0;
     while (i < spelled.size() && !spelled.at(i).isLower())
         i++;
-    return spelled.left(i);
+
+    // A keyword ending in digits keeps them: VALue0 -> VAL0.
+    int d = spelled.size();
+    while (d > i && spelled.at(d - 1).isDigit())
+        d--;
+
+    return spelled.left(i) + spelled.mid(d);
 }
 
 bool keyword_matches(const QString &input, const QString &spelled)

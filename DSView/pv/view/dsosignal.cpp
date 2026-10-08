@@ -398,6 +398,27 @@ int DsoSignal::commit_settings()
     return ret;
 }
 
+bool DsoSignal::set_vdiv(uint64_t vdiv)
+{
+    if (!enabled())
+        return false;
+
+    const uint64_t count = _vDial->get_count();
+    uint64_t target = count;
+
+    for (uint64_t i = 0; i < count; i++){
+        if (_vDial->get_value(i) == vdiv)
+            target = i;
+    }
+    if (target == count)
+        return false;
+
+    while (_vDial->get_sel() < target && go_vDialNext(true)) {}
+    while (_vDial->get_sel() > target && go_vDialPre(true)) {}
+
+    return _vDial->get_sel() == target;
+}
+
 uint64_t DsoSignal::get_vDialValue()
 {
     return _vDial->get_value();
@@ -497,8 +518,13 @@ int DsoSignal::get_hw_offset()
 
 void DsoSignal::set_zero_vpos(int pos)
 {
+    move_zero(pos2ratio(pos));
+}
+
+void DsoSignal::move_zero(double ratio)
+{
     if (enabled()) {
-        set_zero_ratio(pos2ratio(pos));
+        set_zero_ratio(ratio);
         set_trig_ratio(_trig_delta + get_zero_ratio(), false);
     }
 }

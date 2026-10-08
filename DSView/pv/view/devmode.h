@@ -78,6 +78,12 @@ private:
     void UpdateTheme() override;
     void UpdateFont() override;
 
+public:
+    // Switches the work mode as the mode menu does. False if the device
+    // has no such mode.
+    bool switch_mode(int mode);
+    bool has_mode(int mode);
+
 public slots:
     void set_device();
     void on_mode_change();

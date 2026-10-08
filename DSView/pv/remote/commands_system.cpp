@@ -17,15 +17,540 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
  */
 
+// Device selection, work mode, profiles (setups), data files, the GUI lock
+// and DSO calibration.
+
 #include "commands.h"
+#include "remotecontroller.h"
+#include "remoteconnection.h"
+#include "threadjob.h"
+
+#include <chrono>
+#include <memory>
+#include <thread>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTimer>
+#include <glib.h>
+
+#include "../mainwindow.h"
+#include "../sigsession.h"
+#include "../deviceagent.h"
+#include "../toolbars/samplingbar.h"
+#include "../view/view.h"
+#include "../view/devmode.h"
+#include "../view/dsosignal.h"
+#include "../dialogs/calibration.h"
 
 namespace pv {
 namespace remote {
 
+struct DeviceEntry
+{
+    ds_device_handle    handle;
+    QString             name;
+};
+
+static std::vector<DeviceEntry> device_list(AppHandles &app, int &active)
+{
+    std::vector<DeviceEntry> list;
+    int count = 0;
+    active = -1;
+
+    struct ds_device_base_info *array = app.session->get_device_list(count, active);
+    if (array == NULL)
+        return list;
+
+    for (int i = 0; i < count; i++){
+        DeviceEntry e;
+        e.handle = array[i].handle;
+        e.name = QString::fromLocal8Bit(array[i].name);
+        QString uid = QString::fromLocal8Bit(array[i].unique_id).trimmed();
+        if (!uid.isEmpty())
+            e.name = QString("%1 [%2]").arg(e.name, uid);
+        list.push_back(e);
+    }
+    g_free(array);
+    return list;
+}
+
+static QString checked_path(CommandContext &ctx, int param, const QString &suffix, bool must_exist)
+{
+    QString path = resolve_path(ctx, ctx.string(param));
+    QFileInfo info(path);
+
+    if (!suffix.isEmpty() && info.suffix().compare(suffix, Qt::CaseInsensitive) != 0 && !must_exist)
+        path += "." + suffix;
+
+    if (must_exist && !QFileInfo(path).isFile())
+        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, path);
+    if (!must_exist && !QFileInfo(QFileInfo(path).absolutePath()).isDir())
+        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, "no such directory: " + QFileInfo(path).absolutePath());
+    return path;
+}
+
+static sr_channel* find_probe(DeviceAgent *dev, int index)
+{
+    for (const GSList *l = dev->get_channels(); l; l = l->next){
+        sr_channel *probe = (sr_channel*)l->data;
+        if (probe->index == index)
+            return probe;
+    }
+    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, QString("no channel %1").arg(index));
+}
+
+//------------------------------------------------------------ calibration
+
+// DSO auto calibration without the waiting dialog: the same polling as
+// WaitingDialog::changeText(), and "Save" once the device is done.
+class AutoCalibration
+{
+public:
+    static const int PollMs = 300;
+    static const int PollsPerCheck = 7;     // WaitingDialog::WPOINTS_NUM + 1
+
+    static AutoCalibration *running;
+
+    AutoCalibration(CommandContext &ctx)
+    {
+        _ctl = ctx.controller();
+        _app = ctx.app();
+        _ticks = 0;
+        _finishing = false;
+
+        _app.device->set_config_bool(SR_CONF_ZERO, true);
+        _index_back = _app.sampling_bar->begin_zero_adj();
+        _op = _ctl->begin_operation(ctx.connection(), "calibration");
+
+        _timer = new QTimer(_ctl);
+        _timer->setInterval(PollMs);
+        QObject::connect(_timer, &QTimer::timeout, [this](){ poll(); });
+        _timer->start();
+        running = this;
+    }
+
+    void finish(bool save)
+    {
+        if (_finishing)
+            return;
+        _finishing = true;
+        _timer->stop();
+
+        DeviceAgent *dev = _app.device;
+        run_in_thread(_ctl, [dev, save](){
+            if (save){
+                dev->set_config_bool(SR_CONF_ZERO_SET, true);
+            }
+            else{
+                dev->set_config_bool(SR_CONF_ZERO, false);
+                dev->set_config_bool(SR_CONF_ZERO_LOAD, true);
+            }
+        }, [this, save](){
+            _app.sampling_bar->end_zero_adj(_index_back, !save);
+            _ctl->end_operation(_op);
+            _timer->deleteLater();
+            running = NULL;
+            delete this;
+        });
+    }
+
+private:
+    void poll()
+    {
+        if (++_ticks < PollsPerCheck)
+            return;
+        _ticks = 0;
+
+        DeviceAgent *dev = _app.device;
+        bool comb_comp_en = false;
+        bool zero_fgain = false;
+
+        if (dev->get_config_bool(SR_CONF_PROBE_COMB_COMP_EN, comb_comp_en) && comb_comp_en){
+            if (dev->get_config_bool(SR_CONF_ZERO_COMB_FGAIN, zero_fgain) && zero_fgain){
+                for (auto s : _app.session->get_signals()){
+                    if (s->signal_type() == SR_CHANNEL_DSO){
+                        view::DsoSignal *dsoSig = (view::DsoSignal*)s;
+                        dsoSig->set_enable(dsoSig->get_index() == 0);
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                dev->set_config_bool(SR_CONF_ZERO_COMB, true);
+            }
+        }
+
+        bool zero = true;
+        if (dev->get_config_bool(SR_CONF_ZERO, zero) && !zero)
+            finish(true);
+    }
+
+    RemoteController    *_ctl;
+    AppHandles          _app;
+    QTimer              *_timer;
+    int                 _index_back;
+    int                 _op;
+    int                 _ticks;
+    bool                _finishing;
+};
+
+AutoCalibration *AutoCalibration::running = NULL;
+
+// Saving, reloading or resetting calibration data takes a while; the GUI
+// runs it off its thread behind a progress dialog.
+static void calibration_store(CommandContext &ctx, int key)
+{
+    RemoteController *ctl = ctx.controller();
+    DeviceAgent *dev = ctx.app().device;
+    view::View *view = ctx.app().view;
+    int op = ctl->begin_operation(ctx.connection(), "calibration");
+
+    run_in_thread(ctl, [dev, key](){
+        dev->set_config_bool(key, true);
+    }, [ctl, op, view](){
+        if (view->calibration_dialog() != NULL)
+            view->calibration_dialog()->update_device_info();
+        ctl->end_operation(op);
+    });
+}
+
+static void manual_value(CommandContext &ctx, int what)
+{
+    AppHandles &app = ctx.app();
+    sr_channel *probe = find_probe(app.device, ctx.suffix(0));
+
+    if (!ctx.is_query())
+    {
+        ctx.require(1, 1);
+
+        if (what == 0){
+            uint64_t def = 0;
+            int range = 0;
+            app.device->get_config_uint64(SR_CONF_PROBE_VGAIN_DEFAULT, def, probe, NULL);
+            app.device->get_config_uint16(SR_CONF_PROBE_VGAIN_RANGE, range, probe, NULL);
+            qint64 v = ctx.integer(0, -range / 2, range / 2);
+            app.device->set_config_uint64(SR_CONF_PROBE_VGAIN, def + v, probe, NULL);
+        }
+        else if (what == 1){
+            int margin = 0;
+            app.device->get_config_uint16(SR_CONF_PROBE_PREOFF_MARGIN, margin, probe, NULL);
+            app.device->set_config_uint16(SR_CONF_PROBE_PREOFF, (int)ctx.integer(0, 0, margin), probe, NULL);
+        }
+        else{
+            bool en = false;
+            if (!app.device->get_config_bool(SR_CONF_PROBE_COMB_COMP_EN, en) || !en)
+                throw ScpiException(SCPI_SETTINGS_CONFLICT, "this device has no compensation setting");
+            app.device->set_config_int16(SR_CONF_PROBE_COMB_COMP, (int)ctx.integer(0, -127, 127), probe, NULL);
+        }
+
+        if (app.view->calibration_dialog() != NULL)
+            app.view->calibration_dialog()->update_device_info();
+        return;
+    }
+
+    if (what == 0){
+        uint64_t gain = 0, def = 0;
+        app.device->get_config_uint64(SR_CONF_PROBE_VGAIN, gain, probe, NULL);
+        app.device->get_config_uint64(SR_CONF_PROBE_VGAIN_DEFAULT, def, probe, NULL);
+        ctx.reply_int((qint64)gain - (qint64)def);
+    }
+    else if (what == 1){
+        int v = 0;
+        app.device->get_config_uint16(SR_CONF_PROBE_PREOFF, v, probe, NULL);
+        ctx.reply_int(v);
+    }
+    else{
+        int v = 0;
+        app.device->get_config_int16(SR_CONF_PROBE_COMB_COMP, v, probe, NULL);
+        ctx.reply_int(v);
+    }
+}
+
+//------------------------------------------------------------ registration
+
 void register_system_commands(CommandRegistry &r, RemoteController *ctl)
 {
-    (void)r;
     (void)ctl;
+
+    r.add(":SYSTem:DEVice:LIST", 0, NULL, [](CommandContext &ctx){
+        int active = -1;
+        QStringList names;
+        for (const DeviceEntry &e : device_list(ctx.app(), active))
+            names.append(quote_string(e.name));
+        ctx.reply(names.join(","));
+    });
+
+    // The device selector. FORCe drops captured data that is not saved.
+    r.add(":SYSTem:DEVice[:SELect]", CMD_STOPPED, [](CommandContext &ctx){
+        ctx.require(1, 2);
+        AppHandles &app = ctx.app();
+        int active = -1;
+        std::vector<DeviceEntry> list = device_list(app, active);
+        int index = (int)ctx.integer(0, 0, (qint64)list.size() - 1);
+        bool force = ctx.has(1) && ctx.choice(1, {"FORCe"}) == 0;
+
+        require_idle(app);
+        if (index == active)
+            return;
+
+        QString error;
+        if (!app.sampling_bar->select_device(list[index].handle, force, &error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error + (force ? "" : "; add ,FORCE to discard it"));
+    }, [](CommandContext &ctx){
+        int active = -1;
+        device_list(ctx.app(), active);
+        ctx.reply_int(active);
+    }, "<index>[,FORCe]");
+
+    r.add(":SYSTem:DEVice:INFO", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
+        DeviceAgent *dev = ctx.app().device;
+        QJsonObject o;
+        o["name"] = dev->name();
+        o["driver"] = dev->driver_name();
+        o["kind"] = dev->is_file() ? "FILE" : (dev->is_demo() ? "DEMO" : "HARDWARE");
+        o["mode"] = mode_name(dev->get_work_mode());
+
+        int v = 0;
+        uint64_t u = 0;
+        if (dev->get_config_byte(SR_CONF_USB_SPEED, v))
+            o["usb_speed"] = v;
+        if (dev->get_config_int16(SR_CONF_TOTAL_CH_NUM, v))
+            o["total_channels"] = v;
+        if (dev->get_config_int16(SR_CONF_VLD_CH_NUM, v))
+            o["valid_channels"] = v;
+        if (dev->get_config_uint64(SR_CONF_HW_DEPTH, u))
+            o["hw_depth"] = (double)u;
+        if (dev->get_config_uint64(SR_CONF_MAX_DSO_SAMPLERATE, u))
+            o["max_dso_samplerate"] = (double)u;
+
+        QJsonArray modes;
+        for (int m : {LOGIC, DSO, ANALOG}){
+            if (ctx.app().view->dev_mode()->has_mode(m))
+                modes.append(mode_name(m));
+        }
+        o["modes"] = modes;
+        ctx.reply(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+    });
+
+    // The work mode menu of the view.
+    r.add(":SYSTem:MODE", CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        static const int modes[] = {LOGIC, DSO, ANALOG};
+        int mode = modes[ctx.choice(0, {"LOGic", "DSO", "ANALog"})];
+        AppHandles &app = ctx.app();
+
+        require_idle(app);
+        if (!app.view->dev_mode()->has_mode(mode))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, "this device has no " + mode_name(mode) + " mode");
+        app.view->dev_mode()->switch_mode(mode);
+    }, [](CommandContext &ctx){
+        if (!ctx.app().device->have_instance())
+            throw ScpiException(SCPI_HARDWARE_MISSING);
+        ctx.reply(mode_name(ctx.app().device->get_work_mode()));
+    }, "LOGic|DSO|ANALog");
+
+    //------------------------------------------------------------ setups
+
+    // The device profile (.dsc JSON): every setting the File > Config menu
+    // stores, as a block.
+    r.add(":SYSTem:SETup", CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        require_idle(ctx.app());
+        QString error;
+        if (!ctx.app().main->apply_profile_json(ctx.block(0), error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
+    }, [](CommandContext &ctx){
+        QByteArray json = ctx.app().main->profile_json();
+        if (json.isEmpty())
+            throw ScpiException(SCPI_EXECUTION_ERROR, "the profile could not be generated");
+        ctx.reply_block(json);
+    }, "<block>");
+
+    r.add(":SYSTem:SETup:DEFault", CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        require_idle(ctx.app());
+        QString error;
+        if (!ctx.app().main->load_default_profile(error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
+    }, NULL);
+
+    // Reset: stop and load the device's default profile.
+    r.add("*RST", CMD_NEED_DEVICE | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        AppHandles &app = ctx.app();
+        if (app.session->is_working())
+            app.session->stop_capture();
+        if (app.session->is_working())
+            throw ScpiException(SCPI_EXECUTION_ERROR, "the capture did not stop");
+        if (app.session->is_saving())
+            throw ScpiException(SCPI_EXECUTION_ERROR, "busy saving data");
+
+        QString error;
+        if (!app.main->load_default_profile(error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
+    }, NULL);
+
+    r.add(":MMEMory:STORe:SETup", CMD_NEED_DEVICE | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        QString path = checked_path(ctx, 0, "dsc", false);
+        QString error;
+        if (!ctx.app().main->store_profile_file(path, error))
+            throw ScpiException(SCPI_MASS_STORAGE_ERROR, error);
+    }, NULL, "\"<file.dsc>\"");
+
+    r.add(":MMEMory:LOAD:SETup", CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        require_idle(ctx.app());
+        QString path = checked_path(ctx, 0, "dsc", true);
+        QString error;
+        if (!ctx.app().main->load_profile_file(path, error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
+    }, NULL, "\"<file.dsc>\"");
+
+    // File > Open. The file becomes the device and its data loads like a
+    // capture; *OPC waits for it.
+    r.add(":MMEMory:LOAD:DATA", CMD_STOPPED, [](CommandContext &ctx){
+        ctx.require(1, 2);
+        AppHandles &app = ctx.app();
+        require_idle(app);
+        QString path = checked_path(ctx, 0, "dsl", true);
+        bool force = ctx.has(1) && ctx.choice(1, {"FORCe"}) == 0;
+
+        QString error;
+        if (!app.main->open_data_file(path, force, error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error + (force ? "" : "; add ,FORCE to discard it"));
+
+        // The data loads in a capture that starts 100 ms after the device
+        // switch; the operation ends once that has come and gone.
+        RemoteController *ctl = ctx.controller();
+        int op = ctl->begin_operation(ctx.connection(), "load");
+        QTimer *timer = new QTimer(ctl);
+        auto started = std::make_shared<bool>(false);
+        auto polls = std::make_shared<int>(0);
+        SigSession *session = app.session;
+
+        QObject::connect(timer, &QTimer::timeout, [=](){
+            ++*polls;
+            if (session->is_working())
+                *started = true;
+            bool done = (*started && !session->is_working()) || (!*started && *polls > 50);
+            if (done){
+                timer->stop();
+                timer->deleteLater();
+                ctl->end_operation(op);
+            }
+        });
+        timer->start(100);
+    }, NULL, "\"<file.dsl>\"[,FORCe]");
+
+    //------------------------------------------------------------ GUI lock
+
+    r.add(":SYSTem:RWLock", CMD_NO_GUARD, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        ctx.controller()->set_rw_lock(ctx.connection(), true);
+    }, [](CommandContext &ctx){
+        ctx.reply_bool(ctx.controller()->is_rw_locked());
+    });
+
+    r.add(":SYSTem:REMote", CMD_NO_GUARD, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        ctx.controller()->set_rw_lock(ctx.connection(), false);
+    }, NULL);
+
+    r.add(":SYSTem:LOCal", CMD_NO_GUARD, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        ctx.controller()->set_rw_lock(ctx.connection(), false);
+    }, NULL);
+
+    //------------------------------------------------------------ calibration
+
+    const int cal = CMD_DSO | CMD_HARDWARE;
+
+    // Auto calibration: as Options > Auto Calibration followed by "Save" in
+    // the waiting dialog. *OPC waits for it.
+    r.add(":CALibration:AUTO", cal | CMD_STOPPED, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        bool have = false;
+        if (!ctx.app().device->get_config_bool(SR_CONF_HAVE_ZERO, have) || !have)
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, "this device has no auto calibration");
+        if (AutoCalibration::running != NULL)
+            throw ScpiException(SCPI_EXECUTION_ERROR, "calibration running");
+        require_idle(ctx.app());
+        new AutoCalibration(ctx);
+    }, NULL);
+
+    // Aborts a running auto calibration, or answers "No" to a pending one
+    // (the prompt the Start button shows).
+    r.add(":CALibration:AUTO:ABORt", cal, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        if (AutoCalibration::running != NULL)
+            AutoCalibration::running->finish(false);
+        else
+            ctx.app().device->set_config_bool(SR_CONF_ZERO, false);
+    }, NULL);
+
+    r.add(":CALibration:AUTO:STATe", cal, NULL, [](CommandContext &ctx){
+        bool zero = false;
+        ctx.app().device->get_config_bool(SR_CONF_ZERO, zero);
+        if (AutoCalibration::running != NULL)
+            ctx.reply("RUNNING");
+        else
+            ctx.reply(zero ? "PENDING" : "IDLE");
+    });
+
+    // The manual calibration panel (Options > Manual Calibration).
+    r.add(":CALibration:MANual", cal, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        view::View *view = ctx.app().view;
+        if (ctx.boolean(0)){
+            ctx.app().device->set_config_bool(SR_CONF_CALI, true);
+            view->check_calibration();
+        }
+        else if (view->calibration_dialog() != NULL){
+            static_cast<QDialog*>(view->calibration_dialog())->reject(); // closes the panel, clears SR_CONF_CALI
+        }
+        else{
+            ctx.app().device->set_config_bool(SR_CONF_CALI, false);
+        }
+    }, [](CommandContext &ctx){
+        bool cali = false;
+        ctx.app().device->get_config_bool(SR_CONF_CALI, cali);
+        ctx.reply_bool(cali);
+    }, "ON|OFF");
+
+    r.add(":CALibration:MANual:CHANnel#:GAIN", cal, [](CommandContext &ctx){
+        manual_value(ctx, 0);
+    }, [](CommandContext &ctx){
+        manual_value(ctx, 0);
+    }, "<offset from default gain>");
+
+    r.add(":CALibration:MANual:CHANnel#:OFFSet", cal, [](CommandContext &ctx){
+        manual_value(ctx, 1);
+    }, [](CommandContext &ctx){
+        manual_value(ctx, 1);
+    }, "<value>");
+
+    r.add(":CALibration:MANual:CHANnel#:COMPensation", cal, [](CommandContext &ctx){
+        manual_value(ctx, 2);
+    }, [](CommandContext &ctx){
+        manual_value(ctx, 2);
+    }, "<-127..127>");
+
+    // The manual calibration panel's Save, Abort (reload) and Reset buttons.
+    r.add(":CALibration:SAVE", cal, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        calibration_store(ctx, SR_CONF_ZERO_SET);
+    }, NULL);
+
+    r.add(":CALibration:LOAD", cal, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        calibration_store(ctx, SR_CONF_ZERO_LOAD);
+    }, NULL);
+
+    r.add(":CALibration:DEFault", cal, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        calibration_store(ctx, SR_CONF_ZERO_DEFAULT);
+    }, NULL);
 }
 
 } // namespace remote

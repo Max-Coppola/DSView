@@ -273,52 +273,86 @@ namespace pv
 
             if (ret == QDialog::Accepted)
             {
-                if (_session->have_view_data() == false)
-                    this->commit_settings();
-
-                _session->broadcast_msg(DSV_MSG_DEVICE_OPTIONS_UPDATED);
-
-                update_sample_rate_list();
-
-                int mode = _device_agent->get_work_mode();
-                bool zero = false;
-                bool test;
-                bool ret;
-
-                if (mode == DSO){
-                    _device_agent->get_config_bool(SR_CONF_ZERO, zero);
-                   
-                    if (zero){
-                        zero_adj();
-                        return;
-                    }
-                }
-
-                ret = _device_agent->get_config_bool(SR_CONF_TEST, test);
-                if (ret)
-                {
-                    if (test)
-                    {
-                        update_sample_rate_selector_value();
-                        _sample_count.setDisabled(true);
-                        _sample_rate.setDisabled(true);
-                    }
-                    else
-                    {
-                        _sample_count.setDisabled(false);
-                        if (mode != DSO)
-                            _sample_rate.setDisabled(false);
-                    }
-                }
-
-                this->reload();
+                if (device_options_applied(true))
+                    return; // DSO auto calibration took over
             }
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
         }
 
+        bool SamplingBar::device_options_applied(bool allow_zero_adj)
+        {
+            if (_session->have_view_data() == false)
+                this->commit_settings();
+
+            _session->broadcast_msg(DSV_MSG_DEVICE_OPTIONS_UPDATED);
+
+            update_sample_rate_list();
+
+            int mode = _device_agent->get_work_mode();
+            bool zero = false;
+            bool test;
+            bool ret;
+
+            if (mode == DSO && allow_zero_adj){
+                _device_agent->get_config_bool(SR_CONF_ZERO, zero);
+               
+                if (zero){
+                    zero_adj();
+                    return true;
+                }
+            }
+
+            ret = _device_agent->get_config_bool(SR_CONF_TEST, test);
+            if (ret)
+            {
+                if (test)
+                {
+                    update_sample_rate_selector_value();
+                    _sample_count.setDisabled(true);
+                    _sample_rate.setDisabled(true);
+                }
+                else
+                {
+                    _sample_count.setDisabled(false);
+                    if (mode != DSO)
+                        _sample_rate.setDisabled(false);
+                }
+            }
+
+            this->reload();
+            return false;
+        }
+
+        bool SamplingBar::apply_device_options(std::function<bool(QString &)> change, QString &error)
+        {
+            if (_device_agent->have_instance() == false){
+                error = "no device";
+                return false;
+            }
+
+            _session->broadcast_msg(DSV_MSG_BEGIN_DEVICE_OPTIONS);
+
+            bool ok = change(error);
+            if (ok)
+                device_options_applied(false);
+
+            _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
+            return ok;
+        }
+
         void SamplingBar::zero_adj()
         { 
+            const int index_back = begin_zero_adj();
+
+            pv::dialogs::WaitingDialog wait(this, _session, SR_CONF_ZERO);
+            bool aborted = wait.start() == QDialog::Rejected;
+
+            end_zero_adj(index_back, aborted);
+        }
+
+        int SamplingBar::begin_zero_adj()
+        {
             for (auto s : _session->get_signals())
             {
                 if (s->signal_type() == SR_CHANNEL_DSO){
@@ -341,8 +375,12 @@ namespace pv
             if (_session->is_working() == false)
                 _session->start_capture(false);
 
-            pv::dialogs::WaitingDialog wait(this, _session, SR_CONF_ZERO);
-            if (wait.start() == QDialog::Rejected)
+            return index_back;
+        }
+
+        void SamplingBar::end_zero_adj(int index_back, bool aborted)
+        {
+            if (aborted)
             {
                 for (auto s : _session->get_signals())
                 {
@@ -856,10 +894,7 @@ namespace pv
 
                     if (_device_agent->get_work_mode() != DSO)
                     {
-                        const uint64_t sample_count = ((uint64_t)ceil(sample_duration / SR_SEC(1) *
-                                                                      sample_rate) +
-                                                       SAMPLES_ALIGN) &
-                                                      ~SAMPLES_ALIGN;
+                        const uint64_t sample_count = sample_count_for(sample_duration, sample_rate);
                         if (sample_count != _device_agent->get_sample_limit())
                             _device_agent->set_config_uint64(
                                                       SR_CONF_LIMIT_SAMPLES,
@@ -1102,24 +1137,18 @@ namespace pv
 
         void SamplingBar::on_collect_mode()
         {
-            QString iconPath = GetIconPath();
             QAction *act = qobject_cast<QAction *>(sender());
 
             if (act == _action_single)
             {  
-                _session->set_collect_mode(COLLECT_SINGLE);
-
-                if (_device_agent->is_demo()){
-                    _device_agent->set_config_string(SR_CONF_PATTERN_MODE, "protocol");
-                    _session->broadcast_msg(DSV_MSG_DEMO_OPERATION_MODE_CHNAGED);
-                }
+                apply_collect_mode(COLLECT_SINGLE);
             }
             else if (act == _action_repeat)
             { 
                 if (_device_agent->is_stream_mode() || _device_agent->is_demo())
                 {
                     _session->set_repeat_intvl(0.1);
-                    _session->set_collect_mode(COLLECT_REPEAT);
+                    apply_collect_mode(COLLECT_REPEAT);
                 }
                 else{
                     pv::dialogs::Interval interval_dlg(this);
@@ -1130,27 +1159,130 @@ namespace pv
                     if (interval_dlg.is_done())
                     {
                         _session->set_repeat_intvl(interval_dlg.get_interval());
-                        _session->set_collect_mode(COLLECT_REPEAT);
-                       
+                        apply_collect_mode(COLLECT_REPEAT);
                     }
                 }
-
-                if (_device_agent->is_demo()){
-                    _device_agent->set_config_string(SR_CONF_PATTERN_MODE, "random");
-                    _session->broadcast_msg(DSV_MSG_DEMO_OPERATION_MODE_CHNAGED);
-                }          
             }
             else if (act == _action_loop)
             {  
-                _session->set_collect_mode(COLLECT_LOOP);
+                apply_collect_mode(COLLECT_LOOP);
+            }
+        }
 
-                if (_device_agent->is_demo()){
-                    _device_agent->set_config_string(SR_CONF_PATTERN_MODE, "random");
-                    _session->broadcast_msg(DSV_MSG_DEMO_OPERATION_MODE_CHNAGED);
-                }
+        void SamplingBar::apply_collect_mode(int mode)
+        {
+            _session->set_collect_mode((DEVICE_COLLECT_MODE)mode);
+
+            // The demo device plays a fixed protocol pattern for single
+            // captures and random data for repeated ones.
+            if (_device_agent->is_demo()){
+                _device_agent->set_config_string(SR_CONF_PATTERN_MODE,
+                                                 mode == COLLECT_SINGLE ? "protocol" : "random");
+                _session->broadcast_msg(DSV_MSG_DEMO_OPERATION_MODE_CHNAGED);
             }
 
             update_mode_icon();
+        }
+
+        bool SamplingBar::collect_mode_available(int mode)
+        {
+            if (!_mode_action->isVisible())
+                return mode == COLLECT_SINGLE;
+            if (mode == COLLECT_LOOP)
+                return _action_loop->isVisible();
+            return true;
+        }
+
+        std::vector<uint64_t> SamplingBar::sample_rate_values()
+        {
+            std::vector<uint64_t> list;
+            for (int i = 0; i < _sample_rate.count(); i++)
+                list.push_back(_sample_rate.itemData(i).value<uint64_t>());
+            return list;
+        }
+
+        uint64_t SamplingBar::selected_sample_rate()
+        {
+            return _sample_rate.itemData(_sample_rate.currentIndex()).value<uint64_t>();
+        }
+
+        bool SamplingBar::sample_rate_selectable()
+        {
+            // isEnabledTo() leaves out a lock on the whole toolbar.
+            return _sample_rate.isEnabledTo(this) && _sample_rate.count() > 0;
+        }
+
+        bool SamplingBar::select_sample_rate(uint64_t rate)
+        {
+            for (int i = 0; i < _sample_rate.count(); i++){
+                if (_sample_rate.itemData(i).value<uint64_t>() == rate){
+                    _sample_rate.setCurrentIndex(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        std::vector<double> SamplingBar::duration_values()
+        {
+            std::vector<double> list;
+            for (int i = 0; i < _sample_count.count(); i++)
+                list.push_back(_sample_count.itemData(i).value<double>());
+            return list;
+        }
+
+        double SamplingBar::selected_duration()
+        {
+            return _sample_count.itemData(_sample_count.currentIndex()).value<double>();
+        }
+
+        bool SamplingBar::duration_selectable()
+        {
+            return _sample_count.isEnabledTo(this) && _sample_count.count() > 0;
+        }
+
+        bool SamplingBar::select_duration(double duration)
+        {
+            for (int i = 0; i < _sample_count.count(); i++){
+                double v = _sample_count.itemData(i).value<double>();
+                if (fabs(v - duration) <= 1e-6 * max(1.0, fabs(v))){
+                    _sample_count.setCurrentIndex(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool SamplingBar::selected_duration_uses_rle()
+        {
+            return _sample_count.currentText().contains(RLEString);
+        }
+
+        uint64_t SamplingBar::sample_count_for(double duration, uint64_t rate)
+        {
+            return ((uint64_t)ceil(duration / SR_SEC(1) * rate) + SAMPLES_ALIGN) & ~SAMPLES_ALIGN;
+        }
+
+        bool SamplingBar::select_device(ds_device_handle handle, bool force, QString *error)
+        {
+            if (!force && _session->have_hardware_data() && _session->is_first_store_confirm()){
+                if (error != NULL)
+                    *error = "the captured data is not saved";
+                return false;
+            }
+
+            _session->stop_capture();
+            _session->session_save();
+
+            if (!_session->set_device(handle)){
+                update_device_list();
+                if (error != NULL)
+                    *error = "the device could not be opened";
+                return false;
+            }
+
+            update_device_list();
+            return true;
         }
 
         void SamplingBar::update_device_list()

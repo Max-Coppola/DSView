@@ -40,6 +40,7 @@ RemoteConnection::RemoteConnection(QIODevice *dev, const QString &peer, RemoteCo
     _in_message = false;
     _suspended = false;
     _scheduled = false;
+    _executing = false;
     _op_wait_query = false;
     _opc_armed = false;
     _esr = ESR_PON;
@@ -206,6 +207,12 @@ void RemoteConnection::process()
 {
     _scheduled = false;
 
+    // A command that ends up in a nested event loop (a modal dialog the
+    // remote path did not avoid) must not let the next command run inside
+    // it; that one runs once this returns.
+    if (_executing)
+        return;
+
     while (!_suspended && !_closing)
     {
         if (!_in_message)
@@ -236,7 +243,9 @@ void RemoteConnection::process()
         }
 
         const ScpiUnit &unit = _units[_unit_index++];
+        _executing = true;
         ExecResult res = _ctl->execute(this, unit, _path);
+        _executing = false;
 
         if (!unit.common && !res.matched_nodes.isEmpty()){
             _path = res.matched_nodes;

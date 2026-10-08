@@ -1810,7 +1810,7 @@ SR_PRIV int dsl_config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
         if (ch->map_default)
             ch->map_unit = probeMapUnits[0];
         else
-            ch->map_unit = g_variant_get_string(data, NULL);
+            ch->map_unit = g_intern_string(g_variant_get_string(data, NULL)); /* outlives the GVariant */
     } else if (id == SR_CONF_PROBE_MAP_MIN) {
         if (ch->map_default)
             ch->map_min = -(ch->vdiv * ch->vfactor * DS_CONF_DSO_VDIVS / 2000.0);

@@ -1158,7 +1158,7 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
         ch->offset = ch->hw_offset;
         break;
     case SR_CONF_PROBE_MAP_UNIT:
-        ch->map_unit = g_variant_get_string(data, NULL);
+        ch->map_unit = g_intern_string(g_variant_get_string(data, NULL)); /* outlives the GVariant */
         break;
     case SR_CONF_PROBE_MAP_MIN:
         ch->map_min = g_variant_get_double(data);

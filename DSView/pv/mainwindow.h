@@ -146,6 +146,15 @@ public:
     QWidget* GetBodyView();
 
     void OnWindowsPowerEvent(bool bEnterSleep);
+
+    // The File toolbar's profile and data-file actions without their
+    // dialogs, for the remote interface. On failure, error says why.
+    QByteArray profile_json();
+    bool apply_profile_json(const QByteArray &json, QString &error);
+    bool load_profile_file(const QString &file, QString &error);
+    bool store_profile_file(const QString &file, QString &error);
+    bool load_default_profile(QString &error);
+    bool open_data_file(const QString &file, bool force, QString &error);
     
 private: 
 	void setup_ui();

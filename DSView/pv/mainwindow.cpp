@@ -784,6 +784,140 @@ namespace pv
         return ret;
     }
 
+    QByteArray MainWindow::profile_json()
+    {
+        QJsonObject sessionVar;
+        _session->broadcast_msg(DSV_MSG_STORE_CONF_PREV);
+
+        // The toolbar holds the rate and length until a capture commits
+        // them; STORE_CONF_PREV only does that for hardware.
+        if (!_session->have_view_data() && !_device_agent->is_file())
+            _sampling_bar->commit_settings();
+
+        if (!gen_config_json(sessionVar))
+            return QByteArray();
+        return QJsonDocument(sessionVar).toJson(QJsonDocument::Compact);
+    }
+
+    bool MainWindow::apply_profile_json(const QByteArray &json, QString &error)
+    {
+        QJsonParseError perr;
+        QJsonDocument doc = QJsonDocument::fromJson(json, &perr);
+        if (doc.isNull() || !doc.isObject()){
+            error = "not a profile: " + perr.errorString();
+            return false;
+        }
+
+        // Checked here for every device, so the message box in
+        // load_config_from_json never comes up.
+        QJsonObject obj = doc.object();
+        if (!obj.contains("Version") || obj["Version"].toInt() < 2){
+            error = "unsupported profile version";
+            return false;
+        }
+        if (obj["DeviceMode"].toInt() != _device_agent->get_work_mode()){
+            error = "the profile is for another work mode";
+            return false;
+        }
+        if (_device_agent->is_hardware() && obj["Device"].toString() != _device_agent->driver_name()){
+            error = "the profile is for another device";
+            return false;
+        }
+
+        _protocol_widget->del_all_protocol();
+
+        bool haveDecoder = false;
+        _trigger_widget->set_prompts_enabled(false);
+        bool ret = load_config_from_json(doc, haveDecoder);
+        _trigger_widget->set_prompts_enabled(true);
+
+        if (!ret){
+            error = "the profile could not be applied";
+            return false;
+        }
+
+        if (_device_agent->get_work_mode() == DSO)
+            _dso_trigger_widget->update_view();
+
+        return true;
+    }
+
+    bool MainWindow::load_profile_file(const QString &file, QString &error)
+    {
+        QFile sf(file);
+        if (!sf.open(QIODevice::ReadOnly)){
+            error = "can't open " + file;
+            return false;
+        }
+        QByteArray data = sf.readAll();
+        sf.close();
+
+        if (!apply_profile_json(data, error))
+            return false;
+
+        if (_device_agent->is_hardware()){
+            _title_ext_string = file;
+            update_title_bar_text();
+        }
+        return true;
+    }
+
+    bool MainWindow::store_profile_file(const QString &file, QString &error)
+    {
+        _session->broadcast_msg(DSV_MSG_STORE_CONF_PREV);
+
+        if (!save_config_to_file(file)){
+            error = "can't write " + file;
+            return false;
+        }
+        return true;
+    }
+
+    bool MainWindow::load_default_profile(QString &error)
+    {
+        QString file;
+
+        if (_device_agent->is_demo())
+            file = GetFirmwareDir() + "/" + _device_agent->driver_name()
+                    + QString::number(_device_agent->get_work_mode()) + ".dsc";
+        else
+            file = _file_bar->genDefaultSessionFile();
+
+        if (!QFile::exists(file)){
+            error = "this device has no default profile";
+            return false;
+        }
+        return load_profile_file(file, error);
+    }
+
+    bool MainWindow::open_data_file(const QString &file, bool force, QString &error)
+    {
+        if (!force && _session->have_hardware_data() && _session->is_first_store_confirm()){
+            error = "the captured data is not saved";
+            return false;
+        }
+
+        try
+        {
+            if (_device_agent->is_hardware()){
+                save_config();
+            }
+
+            if (!_session->set_file(file)){
+                error = "failed to load " + file;
+                _session->set_default_device();
+                return false;
+            }
+        }
+        catch (QString e)
+        {
+            error = "failed to load " + file;
+            _session->set_default_device();
+            return false;
+        }
+        return true;
+    }
+
     bool MainWindow::gen_config_json(QJsonObject &sessionVar)
     {
         AppConfig &app = AppConfig::Instance();

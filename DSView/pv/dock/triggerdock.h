@@ -69,8 +69,25 @@ public:
 
     void try_commit_trigger();
 
-    // Remote captures must not stop on the multi-channel trigger warning;
-    // with prompts off it behaves as "Continue".
+    // The dock's settings for the remote interface, under the names
+    // get_session() gives them. set_setting() changes one by applying the
+    // whole set through set_session(), as loading a profile does.
+    QJsonValue setting(const QString &key);
+    void set_setting(const QString &key, const QJsonValue &value);
+
+    // set_session() without any message box: an advanced trigger the
+    // device can't do falls back to simple.
+    void set_session_quietly(QJsonObject ses);
+    bool is_advanced();
+    int position_max();
+
+    inline int channel_count(){
+        return _cur_ch_num;
+    }
+
+    // For the remote interface: with prompts off nothing modal is shown.
+    // The multi-channel trigger warning behaves as "Continue", and an
+    // advanced trigger the device can't do falls back to simple silently.
     inline void set_prompts_enabled(bool enabled){
         _prompts_enabled = enabled;
     }

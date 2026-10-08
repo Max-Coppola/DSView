@@ -28,7 +28,9 @@
 #include <list>
 #include <map>
 #include <QDialog>
-#include <QToolBar> 
+#include <QToolBar>
+#include <vector>
+#include <functional>
 #include <QAction>
 #include <QMenu>
 #include <QLabel>
@@ -108,6 +110,46 @@ namespace pv
             // pending DSO auto calibration fails with error set instead.
             bool start_capture_checked(bool instant, bool interactive, QString *error);
 
+            // The selections a user makes in this toolbar, for the remote
+            // interface. The selectors hold these values until the next
+            // capture commits them to the device, as in the GUI.
+            std::vector<uint64_t> sample_rate_values();
+            uint64_t selected_sample_rate();
+            bool sample_rate_selectable();
+            bool select_sample_rate(uint64_t rate);
+
+            // Durations in ns: the capture length, or in DSO mode the time per
+            // division.
+            std::vector<double> duration_values();
+            double selected_duration();
+            bool duration_selectable();
+            bool select_duration(double duration);
+            bool selected_duration_uses_rle();
+
+            // The sample count commit_settings() derives from a duration.
+            static uint64_t sample_count_for(double duration, uint64_t rate);
+
+            bool collect_mode_available(int mode);
+            void apply_collect_mode(int mode);
+
+            // Switches device as the device selector does, without the
+            // "save captured data?" prompt: with force false, unsaved data
+            // is an error instead.
+            bool select_device(ds_device_handle handle, bool force, QString *error);
+
+            // Changes device options the way the Options dialog does: change
+            // runs between DSV_MSG_BEGIN/END_DEVICE_OPTIONS, then the same
+            // refresh as the dialog's OK follows. A DSO auto calibration is
+            // not started from here.
+            bool apply_device_options(std::function<bool(QString &)> change, QString &error);
+
+            // DSO auto calibration around the device's own work: enables the
+            // channels, sets the calibration timebase and starts a capture;
+            // end_zero_adj() undoes it. zero_adj() runs both around the
+            // waiting dialog; the remote interface polls instead.
+            int begin_zero_adj();
+            void end_zero_adj(int index_back, bool aborted);
+
         signals:
             void sig_store_session_data();
 
@@ -140,6 +182,10 @@ namespace pv
             void set_sample_count_index(int index);
 
             void apply_sample_count(double &hori_res);
+
+            // The part of the Options dialog's OK that follows the changes.
+            // True when it handed over to DSO auto calibration.
+            bool device_options_applied(bool allow_zero_adj);
 
         private slots:
             void on_collect_mode();
