@@ -24,6 +24,8 @@
 #include <libsigrokdecode.h>
 
 #include "sigsession.h"
+
+#include <algorithm>
 #include "mainwindow.h"
 
 #include "data/analogsnapshot.h"
@@ -2280,6 +2282,13 @@ namespace pv
     void SigSession::add_msg_listener(IMessageListener *ln)
     {
         _msg_listeners.push_back(ln);
+    }
+
+    void SigSession::remove_msg_listener(IMessageListener *ln)
+    {
+        auto it = std::find(_msg_listeners.begin(), _msg_listeners.end(), ln);
+        if (it != _msg_listeners.end())
+            _msg_listeners.erase(it);
     }
 
     void SigSession::broadcast_msg(int msg)

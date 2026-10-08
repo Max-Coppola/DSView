@@ -898,47 +898,7 @@ namespace pv
                 return _session->stop_capture();
             }
 
-            if (_device_agent->have_instance() == false)
-            {
-                dsv_info("Have no device, can't to collect data.");
-                return false;
-            }
-
-            commit_settings();
-
-            if (_device_agent->get_work_mode() == DSO)
-            {
-                bool zero;
-
-                bool ret = _device_agent->get_config_bool(SR_CONF_ZERO, zero);
-                if (ret && zero)
-                {   
-                    QString str1(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_AUTO_CALIB), "Auto Calibration"));
-                    QString str2(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_ADJUST_SAVE), "Please adjust zero skew and save the result"));
-                    bool bRet = MsgBox::Confirm(str1, str2);
-
-                    if (bRet)
-                    {
-                        zero_adj();
-                    }
-                    else
-                    {
-                        _device_agent->set_config_bool(SR_CONF_ZERO, false);
-                        update_view_status();
-                    }
-                    return false;                    
-                }
-            }
-
-            if (_device_agent->get_work_mode() == LOGIC && _view != NULL){
-                if (_session->is_realtime_refresh())
-                    _view->auto_set_max_scale();
-            }
-
-            _is_run_as_instant = false;
-            bool ret = _session->start_capture(false);
-
-            return ret;
+            return start_capture_checked(false, true, NULL);
         }
 
         void SamplingBar::on_instant_stop()
@@ -966,10 +926,17 @@ namespace pv
             if (_session->is_working()){ 
                 return _session->stop_capture();
             }            
-            
+
+            return start_capture_checked(true, true, NULL);
+        }
+
+        bool SamplingBar::start_capture_checked(bool instant, bool interactive, QString *error)
+        {
             if (_device_agent->have_instance() == false)
             {
-                dsv_info("Error! Have no device, can't to collect data.");
+                dsv_info("Have no device, can't to collect data.");
+                if (error != NULL)
+                    *error = "no device";
                 return false;
             }
 
@@ -981,10 +948,26 @@ namespace pv
 
                 bool ret = _device_agent->get_config_bool(SR_CONF_ZERO, zero);
                 if (ret && zero)
-                {  
-                    QString strMsg(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_AUTO_CALIB_START), "Auto Calibration program will be started. Don't connect any probes. \nIt can take a while!"));
+                {
+                    if (!interactive){
+                        if (error != NULL)
+                            *error = "auto calibration pending";
+                        return false;
+                    }
 
-                    if (MsgBox::Confirm(strMsg))
+                    bool bRet;
+
+                    if (instant){
+                        QString strMsg(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_AUTO_CALIB_START), "Auto Calibration program will be started. Don't connect any probes. \nIt can take a while!"));
+                        bRet = MsgBox::Confirm(strMsg);
+                    }
+                    else{
+                        QString str1(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_AUTO_CALIB), "Auto Calibration"));
+                        QString str2(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_ADJUST_SAVE), "Please adjust zero skew and save the result"));
+                        bRet = MsgBox::Confirm(str1, str2);
+                    }
+
+                    if (bRet)
                     {
                         zero_adj();
                     }
@@ -993,19 +976,22 @@ namespace pv
                         _device_agent->set_config_bool(SR_CONF_ZERO, false);
                         update_view_status();
                     }
-                    return false;            
+                    return false;                    
                 }
             }
 
-            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_refresh()){
-                if (_view != NULL)
+            if (_device_agent->get_work_mode() == LOGIC && _view != NULL){
+                if (_session->is_realtime_refresh())
                     _view->auto_set_max_scale();
             }
-            
-            _is_run_as_instant = true;
-            bool ret = _session->start_capture(true);
 
-            return ret;  
+            _is_run_as_instant = instant;
+            bool ret = _session->start_capture(instant);
+
+            if (!ret && error != NULL)
+                *error = "the capture did not start";
+
+            return ret;
         }
 
         void SamplingBar::on_device_selected()

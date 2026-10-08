@@ -27,6 +27,7 @@
 #include <string>
 #include <thread>  
 #include <QObject>
+#include <QIODevice>
 #include <libsigrok.h> 
 
 #include "interface/icallbacks.h"
@@ -96,6 +97,34 @@ public:
         return _is_busy;
     }
 
+    // Used by callers that write without a file dialog (the remote interface).
+    inline void SetFileName(const QString &name){
+        _file_name = name;
+    }
+
+    // An sr_output module id: "csv", "vcd", "gnuplot" or "srzip".
+    inline void SetExportFormat(const QString &suffix){
+        _suffix = suffix;
+    }
+
+    // Exports into dev instead of a file, stopping with an error once more
+    // than max_bytes would be written (0 = no limit). The device must stay
+    // open until the export has finished.
+    inline void SetExportSink(QIODevice *dev, uint64_t max_bytes){
+        _sink = dev;
+        _sink_limit = max_bytes;
+    }
+
+    // Overrides appOptions.originalData for one export: 1 keeps repeated
+    // CSV rows, 0 drops them, -1 uses the application option.
+    inline void SetOriginalData(int flag){
+        _origin_flag = flag;
+    }
+
+    inline bool IsTooLarge(){
+        return _too_large;
+    }
+
 private:
     QList<QString> getSuportedExportFormats();
     double get_integer(GVariant * var);
@@ -123,6 +152,11 @@ private:
     uint64_t        _start_index;
     uint64_t        _end_index;
     volatile bool   _is_busy;
+    QIODevice       *_sink;
+    uint64_t        _sink_limit;
+    uint64_t        _sink_written;
+    volatile bool   _too_large;
+    int             _origin_flag;
 };
 
 } // pv

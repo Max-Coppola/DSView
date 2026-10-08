@@ -103,6 +103,11 @@ namespace pv
 
             void commit_settings();
 
+            // Starts a capture the way the Start (instant false) and Single
+            // buttons do. With interactive false nothing modal is shown: a
+            // pending DSO auto calibration fails with error set instead.
+            bool start_capture_checked(bool instant, bool interactive, QString *error);
+
         signals:
             void sig_store_session_data();
 

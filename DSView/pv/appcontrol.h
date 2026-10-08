@@ -67,8 +67,20 @@ public:
     bool TopWindowIsMaximized();
 
 public:
+    // Remote control servers requested on the command line. They run for
+    // this session only, on top of the saved settings.
+    struct RemoteArgs
+    {
+        bool        tcp = false;
+        int         port = 0;       // 0 = the saved port
+        bool        local = false;
+        std::string local_name;     // empty = the saved / default name
+        std::string bind;           // address to listen on, empty = loopback
+    };
+
     std::string        _open_file_name; 
     QRect              _screenRect;
+    RemoteArgs         _remote_args;
 
 private: 
     pv::SigSession      *_session;

@@ -1,0 +1,153 @@
+/*
+ * This file is part of the DSView project.
+ * DSView is based on PulseView.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
+ */
+
+#ifndef DSVIEW_PV_REMOTE_REMOTECONTROLLER_H
+#define DSVIEW_PV_REMOTE_REMOTECONTROLLER_H
+
+#include <memory>
+#include <vector>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+
+#include "../interface/icallbacks.h"
+#include "apphandles.h"
+#include "commandregistry.h"
+#include "scpi.h"
+
+class QIODevice;
+
+namespace pv {
+namespace remote {
+
+class RemoteServer;
+class RemoteConnection;
+
+struct RemoteOptions
+{
+    bool        tcp_enable;
+    quint16     tcp_port;
+    bool        bind_any;
+    QString     bind_address;   // overrides bind_any when set
+    bool        local_enable;
+    QString     local_name;     // empty = RemoteServer::default_local_name()
+    quint64     max_block_bytes;
+};
+
+struct ExecResult
+{
+    bool        replied;
+    QByteArray  reply;
+    std::shared_ptr<DeferredReply> deferred;
+    QStringList matched_nodes;  // the header that ran, for relative headers
+};
+
+// Runs the remote interface: owns the servers and connections, dispatches
+// SCPI commands on the GUI thread, and tracks overlapped operations
+// (captures, saves, decodes) for *OPC/*WAI.
+class RemoteController : public QObject, public IMessageListener
+{
+    Q_OBJECT
+
+public:
+    RemoteController(const AppHandles &app, QObject *parent = NULL);
+    ~RemoteController();
+
+    // Starts the servers that opt enables. Returns a one-line summary, e.g.
+    // "127.0.0.1:5025, /run/user/1000/dsview.sock".
+    QString start(const RemoteOptions &opt);
+    void stop();
+
+    inline AppHandles& app(){
+        return _app;
+    }
+
+    inline const CommandRegistry& registry() const{
+        return _registry;
+    }
+
+    inline quint64 max_block_bytes() const{
+        return _options.max_block_bytes;
+    }
+
+    ExecResult execute(RemoteConnection *conn, const ScpiUnit &unit, const QStringList &path);
+
+    // Overlapped operations. An operation belongs to the connection that
+    // started it; *OPC? on that connection waits for it.
+    int begin_operation(RemoteConnection *owner, const QString &kind);
+    void end_operation(int id, int code = 0, const QString &detail = QString());
+    bool has_operations(RemoteConnection *owner) const;
+    bool has_operation_kind(const QString &kind) const;
+
+    // Ends every pending operation of a kind, e.g. all "capture" operations
+    // when the device stops.
+    void end_operations(const QString &kind, int code = 0, const QString &detail = QString());
+
+    // Disables the toolbars while a remote job reads the capture, so the
+    // user cannot start a new capture underneath it. Nests.
+    void block_gui(bool block);
+
+    // :SYSTem:RWLock / :SYSTem:LOCal
+    void set_rw_lock(RemoteConnection *owner, bool lock);
+
+    inline bool is_rw_locked() const{
+        return _rw_lock_owner != NULL;
+    }
+
+    //IMessageListener
+    void OnMessage(int msg) override;
+
+signals:
+    // Text for the title bar, empty when the servers are off.
+    void status_changed(QString text);
+
+private slots:
+    void on_new_connection(QIODevice *dev, QString peer);
+    void on_connection_closed(RemoteConnection *conn);
+
+private:
+    void register_commands();
+    void check_guards(const Command *cmd, bool query);
+    void update_gui_lock();
+    void update_status();
+
+    struct Operation
+    {
+        int                         id;
+        QPointer<RemoteConnection>  owner;
+        QString                     kind;
+    };
+
+    AppHandles              _app;
+    RemoteOptions           _options;
+    RemoteServer            *_server;
+    CommandRegistry         _registry;
+    std::vector<RemoteConnection*> _connections;
+    std::vector<Operation>  _operations;
+    int                     _next_op_id;
+    int                     _gui_block;
+    RemoteConnection        *_rw_lock_owner;
+    QString                 _listen_summary;
+};
+
+} // namespace remote
+} // namespace pv
+
+#endif // DSVIEW_PV_REMOTE_REMOTECONTROLLER_H

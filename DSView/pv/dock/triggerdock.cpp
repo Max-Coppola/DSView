@@ -75,6 +75,7 @@ TriggerDock::TriggerDock(QWidget *parent, SigSession *session) :
     _serial_hex_lineEdit = NULL;
     _serial_hex_ck_label = NULL;
     _is_serial_val_setting = false;
+    _prompts_enabled = true;
 
     _widget = new QWidget(this);
     _simple_radioButton = new QRadioButton(_widget);
@@ -965,7 +966,7 @@ void TriggerDock::try_commit_trigger()
             }
         }
 
-        if (app.appOptions.warnofMultiTrig && num > 1)
+        if (app.appOptions.warnofMultiTrig && num > 1 && _prompts_enabled)
         {
             dialogs::DSMessageBox msg(this);
             msg.mBox()->setText(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_TRIGGER), "Trigger"));

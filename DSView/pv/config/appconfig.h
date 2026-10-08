@@ -92,6 +92,14 @@ struct AppOptions
     float dsoSignalLineWidth;
     int dsoPersistenceMs; // 0 = off; fade-out time of previous scope frames
     std::vector<StringPair> m_protocolFormats;
+
+    // Remote control (SCPI over TCP and a local socket).
+    bool remoteTcpEnable;
+    int remoteTcpPort;
+    bool remoteBindAny;     // listen on every interface, not only loopback
+    bool remoteLocalEnable;
+    QString remoteLocalName; // empty = the default socket / pipe name
+    int remoteMaxBlockMB;   // largest :DATA? transfer
 };
  
  // The dock pannel open status.

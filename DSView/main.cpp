@@ -55,6 +55,11 @@ void usage()
 		"  -v, -V, --version               Show release version\n"
 		"  -s, --storelog                  Save log to locale file\n"
 		"  -h, -?, --help                  Show help option\n"
+		"\n"
+		"Remote control (SCPI):\n"
+		"  -r, --remote[=PORT]             Listen on TCP, by default 127.0.0.1:5025\n"
+		"  --remote-local[=NAME]           Listen on a local socket (Unix socket / named pipe)\n"
+		"  --remote-bind=ADDR              Listen on ADDR instead of 127.0.0.1 (no authentication!)\n"
 		"\n", DS_BIN_NAME, DS_DESCRIPTION);
 }
 
@@ -65,6 +70,7 @@ int main(int argc, char *argv[])
 	const char *open_file = NULL;
 	int logLevel = -1;
 	bool bStoreLog = false;
+	AppControl::RemoteArgs remoteArgs;
 
 	//----------------------rebuild command param
 #ifdef _WIN32
@@ -104,10 +110,13 @@ int main(int argc, char *argv[])
 			{"version", no_argument, 0, 'v'},
 			{"storelog", no_argument, 0, 's'},
 			{"help", no_argument, 0, 'h'},
+			{"remote", optional_argument, 0, 'r'},
+			{"remote-local", optional_argument, 0, 1001},
+			{"remote-bind", required_argument, 0, 1002},
 			{0, 0, 0, 0}
 		};
 
-        const char *shortopts = "l:Vvhs?";
+        const char *shortopts = "l:Vvhsr::?";
         const int c = getopt_long(argcFinal, argvFinal, shortopts, long_options, NULL);
 		if (c == -1)
 			break;
@@ -120,6 +129,28 @@ int main(int argc, char *argv[])
 
 		case 's': // the store log flag
 			bStoreLog = true;
+			break;
+
+		case 'r': // remote control over TCP
+			remoteArgs.tcp = true;
+			if (optarg != NULL){
+				remoteArgs.port = atoi(optarg);
+				if (remoteArgs.port < 1 || remoteArgs.port > 65535){
+					printf("Invalid remote port: %s\n", optarg);
+					return 1;
+				}
+			}
+			break;
+
+		case 1001: // remote control over a local socket
+			remoteArgs.local = true;
+			if (optarg != NULL)
+				remoteArgs.local_name = optarg;
+			break;
+
+		case 1002: // remote control listen address
+			remoteArgs.tcp = true;
+			remoteArgs.bind = optarg;
 			break;
 
 		case 'V': // version
@@ -248,6 +279,7 @@ bool bHighScale = true;
 	if (open_file != NULL){
 		control->_open_file_name = open_file;
 	}	
+	control->_remote_args = remoteArgs;
 
 	try
 	{   

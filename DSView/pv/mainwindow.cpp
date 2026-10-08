@@ -53,6 +53,7 @@
 #endif
 
 #include "mainwindow.h"
+#include "remote/remotecontroller.h"
 
 #include "data/logicsnapshot.h"
 #include "data/dsosnapshot.h"
@@ -146,6 +147,7 @@ namespace pv
         : QMainWindow(parent)
     {
         _msg = NULL;
+        _remote = NULL;
         _frame = parent;
         _restoring_dock_layout = false;
 
@@ -353,7 +355,61 @@ namespace pv
             }
         }
 
+        setup_remote();
+
         on_load_device_first();
+    }
+
+    void MainWindow::setup_remote()
+    {
+        remote::AppHandles h;
+        h.main = this;
+        h.session = _session;
+        h.device = _device_agent;
+        h.sampling_bar = _sampling_bar;
+        h.trig_bar = _trig_bar;
+        h.file_bar = _file_bar;
+        h.view = _view;
+        h.trigger_dock = _trigger_widget;
+        h.dso_trigger_dock = _dso_trigger_widget;
+        h.protocol_dock = _protocol_widget;
+        h.measure_dock = _measure_widget;
+        h.search_dock = _search_widget;
+
+        _remote = new remote::RemoteController(h, this);
+        connect(_remote, SIGNAL(status_changed(QString)), this, SLOT(on_remote_status(QString)));
+
+        restart_remote();
+    }
+
+    void MainWindow::restart_remote()
+    {
+        AppConfig &app = AppConfig::Instance();
+        const AppControl::RemoteArgs &args = AppControl::Instance()->_remote_args;
+
+        remote::RemoteOptions opt;
+        opt.tcp_enable = app.appOptions.remoteTcpEnable || args.tcp;
+        opt.tcp_port = args.port > 0 ? args.port : app.appOptions.remoteTcpPort;
+        opt.bind_any = app.appOptions.remoteBindAny;
+        opt.bind_address = QString::fromStdString(args.bind);
+        opt.local_enable = app.appOptions.remoteLocalEnable || args.local;
+        opt.local_name = args.local_name.empty() ? app.appOptions.remoteLocalName
+                                                 : QString::fromStdString(args.local_name);
+        opt.max_block_bytes = (quint64)app.appOptions.remoteMaxBlockMB * 1024 * 1024;
+
+        if (!opt.tcp_enable && !opt.local_enable){
+            _remote->stop();
+            on_remote_status("");
+            return;
+        }
+
+        _remote->start(opt);
+    }
+
+    void MainWindow::on_remote_status(QString text)
+    {
+        _remote_status = text;
+        update_title_bar_text();
     }
 
     void MainWindow::on_load_device_first()
@@ -2278,6 +2334,10 @@ namespace pv
 
         if (_title_ext_string != "" && app.appOptions.displayProfileInBar){
             title += " [" + _title_ext_string + "]";
+        }
+
+        if (_remote_status != ""){
+            title += " (" + _remote_status + ")";
         }
 
         if (_lst_title_string != title){

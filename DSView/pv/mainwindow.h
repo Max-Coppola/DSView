@@ -73,6 +73,10 @@ class SearchDock;
 namespace view {
 class View;
 }
+
+namespace remote {
+class RemoteController;
+}
  
 //The mainwindow,referenced by MainFrame
 //TODO: create graph view,toolbar,and show device list
@@ -100,6 +104,10 @@ public slots:
     void switchTheme(QString style);
     void restore_dock();
 
+    // Applies the remote control settings: starts, restarts or stops the
+    // servers.
+    void restart_remote();
+
 private slots:
 	void on_load_file(QString file_name);
     void on_open_doc();  
@@ -126,6 +134,7 @@ private slots:
     void on_trigger_message(int msg);
     void on_delay_prop_msg();
     void on_load_device_first();
+    void on_remote_status(QString text);
   
 signals:
     void prgRate(int progress);
@@ -140,6 +149,7 @@ public:
     
 private: 
 	void setup_ui();
+    void setup_remote();
     void retranslateUi(); 
     bool eventFilter(QObject *object, QEvent *event);
     bool event(QEvent *event) override;
@@ -256,6 +266,9 @@ private:
 
     int         _key_value;
     bool        _key_vaild;
+
+    remote::RemoteController *_remote;
+    QString     _remote_status;
 };
 
 } // namespace pv

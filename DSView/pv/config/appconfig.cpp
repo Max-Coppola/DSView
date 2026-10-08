@@ -137,6 +137,12 @@ static void _loadApp(AppOptions &o, QSettings &st)
     getFiled("dsoSplitChannels", st, o.dsoSplitChannels, false);
     getFiled("dsoSignalLineWidth", st, o.dsoSignalLineWidth, 1.0f);
     getFiled("dsoPersistenceMs", st, o.dsoPersistenceMs, 0);
+    getFiled("remoteTcpEnable", st, o.remoteTcpEnable, false);
+    getFiled("remoteTcpPort", st, o.remoteTcpPort, 5025);
+    getFiled("remoteBindAny", st, o.remoteBindAny, false);
+    getFiled("remoteLocalEnable", st, o.remoteLocalEnable, false);
+    getFiled("remoteLocalName", st, o.remoteLocalName, "");
+    getFiled("remoteMaxBlockMB", st, o.remoteMaxBlockMB, 64);
 
     o.warnofMultiTrig = true;
 
@@ -175,6 +181,16 @@ static void _loadApp(AppOptions &o, QSettings &st)
         o.dsoPersistenceMs = 0;
     }
 
+    if (o.remoteTcpPort < 1 || o.remoteTcpPort > 65535)
+    {
+        o.remoteTcpPort = 5025;
+    }
+
+    if (o.remoteMaxBlockMB < 1 || o.remoteMaxBlockMB > 1024)
+    {
+        o.remoteMaxBlockMB = 64;
+    }
+
     st.endGroup();
 }
 
@@ -207,6 +223,12 @@ static void _saveApp(AppOptions &o, QSettings &st)
     setFiled("dsoSplitChannels", st, o.dsoSplitChannels);
     setFiled("dsoSignalLineWidth", st, o.dsoSignalLineWidth);
     setFiled("dsoPersistenceMs", st, o.dsoPersistenceMs);
+    setFiled("remoteTcpEnable", st, o.remoteTcpEnable);
+    setFiled("remoteTcpPort", st, o.remoteTcpPort);
+    setFiled("remoteBindAny", st, o.remoteBindAny);
+    setFiled("remoteLocalEnable", st, o.remoteLocalEnable);
+    setFiled("remoteLocalName", st, o.remoteLocalName);
+    setFiled("remoteMaxBlockMB", st, o.remoteMaxBlockMB);
 
     QString fmt =  FormatArrayToString(o.m_protocolFormats);
     setFiled("protocalFormats", st, fmt);

@@ -224,9 +224,11 @@ if(Qt6Core_FOUND)
     # here turns a missing module into a configure error instead of a UI whose
     # checkboxes, combobox arrows and window buttons are silently not painted.
     find_package(Qt6Svg REQUIRED)
+    # The remote control interface (TCP and local sockets).
+    find_package(Qt6Network REQUIRED)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${Qt6Widgets_EXECUTABLE_COMPILE_FLAGS}")
-    set(QT_INCLUDE_DIRS ${Qt6Gui_INCLUDE_DIRS} ${Qt6Widgets_INCLUDE_DIRS} ${Qt6Svg_INCLUDE_DIRS})
-    set(QT_LIBRARIES Qt6::Gui Qt6::Widgets)
+    set(QT_INCLUDE_DIRS ${Qt6Gui_INCLUDE_DIRS} ${Qt6Widgets_INCLUDE_DIRS} ${Qt6Svg_INCLUDE_DIRS} ${Qt6Network_INCLUDE_DIRS})
+    set(QT_LIBRARIES Qt6::Gui Qt6::Widgets Qt6::Network)
     ds_link_qt_svg(Qt6::Svg)
     if(WIN32)
         find_package(Qt6Core5Compat REQUIRED)
@@ -245,9 +247,10 @@ if(Qt5Core_FOUND)
     find_package(Qt5Widgets REQUIRED)
     find_package(Qt5Gui REQUIRED)
     find_package(Qt5Svg REQUIRED) # see the Qt6 branch above
+    find_package(Qt5Network REQUIRED)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${Qt5Widgets_EXECUTABLE_COMPILE_FLAGS}")
-    set(QT_INCLUDE_DIRS ${Qt5Gui_INCLUDE_DIRS} ${Qt5Widgets_INCLUDE_DIRS} ${Qt5Svg_INCLUDE_DIRS})
-    set(QT_LIBRARIES Qt5::Gui Qt5::Widgets)
+    set(QT_INCLUDE_DIRS ${Qt5Gui_INCLUDE_DIRS} ${Qt5Widgets_INCLUDE_DIRS} ${Qt5Svg_INCLUDE_DIRS} ${Qt5Network_INCLUDE_DIRS})
+    set(QT_LIBRARIES Qt5::Gui Qt5::Widgets Qt5::Network)
     ds_link_qt_svg(Qt5::Svg)
     add_definitions(${Qt5Gui_DEFINITIONS} ${Qt5Widgets_DEFINITIONS})
 endif()
@@ -402,6 +405,25 @@ set(DSView_SOURCES
     DSView/pv/ui/xspinbox.cpp
     DSView/pv/ui/xprogressbar.cpp
     DSView/pv/utility/formatting.cpp
+    DSView/pv/storejob.cpp
+    DSView/pv/remote/scpi.cpp
+    DSView/pv/remote/commandregistry.cpp
+    DSView/pv/remote/remoteconnection.cpp
+    DSView/pv/remote/remoteserver.cpp
+    DSView/pv/remote/remotecontroller.cpp
+    DSView/pv/remote/rawdata.cpp
+    DSView/pv/remote/commands_util.cpp
+    DSView/pv/remote/commands_common.cpp
+    DSView/pv/remote/commands_system.cpp
+    DSView/pv/remote/commands_acquire.cpp
+    DSView/pv/remote/commands_data.cpp
+    DSView/pv/remote/commands_device.cpp
+    DSView/pv/remote/commands_channel.cpp
+    DSView/pv/remote/commands_trigger.cpp
+    DSView/pv/remote/commands_decoder.cpp
+    DSView/pv/remote/commands_measure.cpp
+    DSView/pv/remote/commands_analysis.cpp
+    DSView/pv/remote/commands_display.cpp
 )
 
 set(DSView_HEADERS
@@ -499,6 +521,11 @@ set(DSView_HEADERS
     DSView/pv/deviceagent.h
     DSView/pv/ui/fn.h
     DSView/pv/ui/xtoolbutton.h
+    DSView/pv/storejob.h
+    DSView/pv/remote/remoteconnection.h
+    DSView/pv/remote/remoteserver.h
+    DSView/pv/remote/remotecontroller.h
+    DSView/pv/remote/rawdata.h
 )
 
 #===============================================================================

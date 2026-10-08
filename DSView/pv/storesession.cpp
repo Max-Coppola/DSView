@@ -79,6 +79,11 @@ StoreSession::StoreSession(SigSession *session) :
     _start_index = 0;
     _end_index = 0;
     _is_busy = false;
+    _sink = NULL;
+    _sink_limit = 0;
+    _sink_written = 0;
+    _too_large = false;
+    _origin_flag = -1;
 }
 
 StoreSession::~StoreSession()
@@ -206,6 +211,7 @@ bool StoreSession::save_start()
         else
         {
             if (_thread.joinable()) _thread.join();
+            _is_busy = true; // before the thread runs, so a poller never sees an idle store
             _thread = std::thread(&StoreSession::save_proc, this, snapshot);
             return !_has_error;
         }
@@ -826,11 +832,12 @@ bool StoreSession::export_start()
         return false;
     }
 
-    if (_file_name == ""){
+    if (_file_name == "" && _sink == NULL){
         _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTSTART_ERROR3), "No set file name.");
         return false;
     }
 
+    _outModule = NULL;
     const struct sr_output_module **supportedModules = sr_output_list();
     while (*supportedModules)
     {
@@ -851,6 +858,7 @@ bool StoreSession::export_start()
     else
     {
         if (_thread.joinable()) _thread.join();
+        _is_busy = true; // before the thread runs, so a poller never sees an idle store
         _thread = std::thread(&StoreSession::export_proc, this, snapshot);
         return !_has_error;
     }
@@ -880,6 +888,8 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         //set export all data flag
     AppConfig &app = AppConfig::Instance();
     int origin_flag = app.appOptions.originalData ? 1 : 0;
+    if (_origin_flag >= 0)
+        origin_flag = _origin_flag;
 
     data::LogicSnapshot *logic_snapshot = NULL;
     data::AnalogSnapshot *analog_snapshot = NULL;
@@ -934,7 +944,8 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
     strcpy(output.time_string, dateTimeString.toStdString().c_str());
 
     QFile file(_file_name);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)){
+    QIODevice *dev = _sink;
+    if (dev == NULL && !file.open(QIODevice::WriteOnly | QIODevice::Text)){
         dsv_err("StoreSession::export_proc, failed to open file for writing.");
         _has_error = true;
         _error = QString("Failed to open file for writing: %1").arg(_file_name);
@@ -943,8 +954,22 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         progress_updated();
         return;
     }
-    QTextStream out(&file);
+    if (dev == NULL)
+        dev = &file;
+    QTextStream out(dev);
     encoding::set_utf8(out);
+    _sink_written = 0;
+    _too_large = false;
+
+    // Counts what the module produced, and stops the export once a size-capped
+    // sink (a socket transfer) would grow past its limit.
+    auto count_out = [&](GString *str){
+        _sink_written += str->len;
+        if (_sink_limit > 0 && _sink_written > _sink_limit){
+            _too_large = true;
+            _canceled = true;
+        }
+    };
     //out.setGenerateByteOrderMark(true);  // UTF-8 without BOM
 
     // Meta
@@ -997,6 +1022,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
 
     if(data_out){
         out << QString::fromUtf8((char*) data_out->str);
+        count_out(data_out);
         g_string_free(data_out,TRUE);
     }
     for (GSList *l = meta.config; l; l = l->next) {
@@ -1021,7 +1047,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         if (start_index > logic_snapshot->get_ring_sample_count()){
             dsv_err("ERROR:the start curosr is invalid!");
             _units_stored = -1;
-            file.close();
+            if (dev == &file) file.close();
             _outModule->cleanup(&output);
             release_export_params();
             progress_updated();
@@ -1097,7 +1123,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
             if (xbuf == NULL) {
                 _has_error = true;
                 _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTPROC_ERROR2), "xbuffer malloc failed.");
-                file.close();
+                if (dev == &file) file.close();
                 _outModule->cleanup(&output);
                 release_export_params();
                 progress_updated();
@@ -1131,6 +1157,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
 
                 if(data_out){
                     out << QString::fromUtf8((char*) data_out->str);
+                    count_out(data_out);
                     g_string_free(data_out,TRUE);
                 }
 
@@ -1195,6 +1222,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
 
             if(data_out){
                 out << (char*) data_out->str;
+                count_out(data_out);
                 g_string_free(data_out,TRUE);
             }
 
@@ -1255,6 +1283,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
 
                 if(data_out){
                     out << (char*) data_out->str;
+                    count_out(data_out);
                     g_string_free(data_out,TRUE);
                 }           
 
@@ -1266,8 +1295,14 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         }
     }
 
-    // optional, as QFile destructor will already do it:
-    file.close();
+    out.flush();
+    if (dev == &file)
+        file.close();
+
+    if (_too_large){
+        _has_error = true;
+        _error = "Too much data for the transfer.";
+    }
     _outModule->cleanup(&output);
     release_export_params();
 

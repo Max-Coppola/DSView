@@ -69,6 +69,12 @@ public:
 
     void try_commit_trigger();
 
+    // Remote captures must not stop on the multi-channel trigger warning;
+    // with prompts off it behaves as "Continue".
+    inline void set_prompts_enabled(bool enabled){
+        _prompts_enabled = enabled;
+    }
+
 private:
     void retranslateUi();
     void reStyle();
@@ -150,6 +156,7 @@ private:
     QLabel *_serial_note_label;
     QLabel *_data_bits_label;
     bool    _is_serial_val_setting;
+    bool    _prompts_enabled;
 
     QVector <QLabel *>  _inv_exp_label_list;
     QVector <QLabel *>  _count_exp_label_list;
