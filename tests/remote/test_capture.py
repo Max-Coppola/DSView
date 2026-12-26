@@ -2,20 +2,12 @@
 
 import json
 import os
+import time
 
 import pytest
 
-from conftest import long_capture, short_capture, use_mode
-from scpi_client import block, quote
-
-
-def capture(c):
-    c.check(":SINGle")
-    c.opc()
-    assert c.query(":ACQuire:STATe?") == "STOP"
-    points = c.ask_int(":ACQuire:POINts:ACTual?")
-    assert points > 0
-    return points
+from helpers import long_capture, single, short_capture, use_mode
+from scpi_client import ScpiClient, block, quote
 
 
 def bit(plane, k):
@@ -38,14 +30,29 @@ def test_rate_and_duration(logic):
     logic.check(":ACQuire:TIME %r" % times[-1])
     assert logic.ask_float(":ACQuire:TIME?") == pytest.approx(times[-1], rel=1e-6)
 
-    logic.expect_error(":ACQuire:SRATe 12345", -222)
+
+def test_values_round_up(logic):
+    # A value between two offered ones selects the next larger one.
+    rates = sorted(int(r) for r in logic.ask_list(":ACQuire:SRATe:LIST?"))
+    logic.check(":ACQuire:SRATe %d" % (rates[0] + 1))
+    assert logic.ask_int(":ACQuire:SRATe?") == rates[1]
+    logic.expect_error(":ACQuire:SRATe %d" % (rates[-1] + 1), -222)
+
+    logic.check(":ACQuire:SRATe 10MHZ")
+    times = sorted(float(t) for t in logic.ask_list(":ACQuire:TIME:LIST?"))
+    between = (times[1] + times[2]) / 2
+    logic.check(":ACQuire:TIME %r" % between)
+    assert logic.ask_float(":ACQuire:TIME?") == pytest.approx(times[2], rel=1e-6)
+    logic.expect_error(":ACQuire:TIME %r" % (times[-1] * 2), -222)
+
+    points = sorted(int(p) for p in logic.ask_list(":ACQuire:POINts:LIST?"))
+    logic.check(":ACQuire:POINts %d" % (points[1] + 1))
+    assert logic.ask_int(":ACQuire:POINts?") == points[2]
 
 
 def test_single_capture(logic):
-    short_capture(logic)
-    points = capture(logic)
-    assert points >= 100000
-    assert logic.query(":TRIGger:STATus?") in ("TD", "STOP", "WAIT")
+    assert single(logic) >= 100000
+    assert logic.query(":TRIGger:STATus?") == "STOP"
 
 
 def test_run_stop(logic):
@@ -60,19 +67,31 @@ def test_settings_refused_while_running(logic):
     long_capture(logic)
     try:
         logic.check(":RUN")
-        if logic.query(":ACQuire:STATe?") == "RUN":
-            logic.expect_error(":ACQuire:SRATe 10MHZ", -221)
-            progress = logic.ask_int(":ACQuire:PROGress?")
-            assert 0 <= progress <= 100
+        assert logic.query(":ACQuire:STATe?") in ("RUN", "WAIT")
+        logic.expect_error(":ACQuire:SRATe 10MHZ", -221)
+        assert 0 <= logic.ask_int(":ACQuire:PROGress?") <= 100
     finally:
         logic.check(":STOP")
         logic.opc()
         short_capture(logic)
 
 
+def test_loop_mode(logic):
+    # A loop runs until :STOP, so *OPC does not wait for it. The demo device
+    # offers loop mode without stream mode.
+    logic.check(":ACQuire:MODE LOOP")
+    try:
+        logic.check(":RUN")
+        logic.opc()
+        assert logic.query(":ACQuire:STATe?") in ("RUN", "WAIT")
+    finally:
+        logic.check(":STOP")
+        logic.opc()
+        logic.check(":ACQuire:MODE SINGle")
+
+
 def test_raw_data(logic):
-    short_capture(logic)
-    points = capture(logic)
+    points = single(logic)
     channels = logic.ask_int(":CHANnel:COUNt?")
 
     logic.check(":DATA:FORMat RAW", ":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 0")
@@ -96,31 +115,24 @@ def test_raw_data(logic):
     ch_plane = full[plane:2 * plane]
     assert [bit(sub, k) for k in range(1000)] == [bit(ch_plane, k + 3) for k in range(1000)]
 
-    logic.check(":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 0")
-
 
 def test_csv_and_vcd(logic):
-    capture(logic)
+    single(logic)
     logic.check(":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 2000")
-    try:
-        logic.check(":DATA:FORMat CSV")
-        csv = logic.query_block(":DATA?").decode()
-        lines = [l for l in csv.splitlines() if l and not l.startswith(";")]
-        assert lines[0].lower().startswith("time")
-        assert len(lines) > 2
+    logic.check(":DATA:FORMat CSV")
+    csv = logic.query_block(":DATA?").decode()
+    lines = [l for l in csv.splitlines() if l and not l.startswith(";")]
+    assert lines[0].lower().startswith("time")
+    assert len(lines) > 2
 
-        logic.check(":DATA:FORMat VCD")
-        vcd = logic.query_block(":DATA?").decode()
-        assert "$timescale" in vcd and "$enddefinitions" in vcd
-    finally:
-        logic.check(":DATA:FORMat RAW", ":DATA:STOP 0")
+    logic.check(":DATA:FORMat VCD")
+    vcd = logic.query_block(":DATA?").decode()
+    assert "$timescale" in vcd and "$enddefinitions" in vcd
 
 
 def test_size_cap(logic):
-    logic.check(":ACQuire:SRATe 10MHZ")
-    points = [int(p) for p in logic.ask_list(":ACQuire:POINts:LIST?")]
-    logic.check(":ACQuire:POINts %d" % min(p for p in points if p >= 1000000))
-    capture(logic)
+    logic.check(":ACQuire:POINts 1000000")
+    single(logic)
     logic.check(":DATA:FORMat RAW", ":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 0")
     assert logic.ask_int(":DATA:SIZE?") > 1024 * 1024
 
@@ -131,14 +143,12 @@ def test_size_cap(logic):
         logic.check(":DATA:SOURce CHAN0")
         assert len(logic.query_block(":DATA?")) <= 1024 * 1024
     finally:
-        logic.check(':SYSTem:OPTion "remoteMaxBlockMB",64', ":DATA:SOURce ALL")
-        short_capture(logic)
+        logic.check(':SYSTem:OPTion "remoteMaxBlockMB",64')
         logic.opc()
 
 
 def test_save_export_and_load(dsview, logic):
-    short_capture(logic)
-    capture(logic)
+    single(logic)
     logic.check(":MMEMory:CDIRectory " + quote(dsview.files))
     assert logic.ask_list(":MMEMory:CDIRectory?") == [dsview.files]
 
@@ -198,3 +208,21 @@ def test_reset(scpi):
     scpi.check("*RST")
     scpi.opc()
     assert scpi.query(":CHAN0:COUPling?") == default
+
+
+
+def test_busy_while_reading(dsview, logic):
+    # While one client reads the capture, another can't change it.
+    logic.check(":ACQuire:POINts 4000000")
+    single(logic)
+    logic.check(":DATA:FORMat CSV", ":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 0")
+    other = ScpiClient.tcp(dsview.port)
+    try:
+        logic.write(":DATA?")
+        time.sleep(0.2)     # the CSV export takes about a second
+        other.write(":ACQuire:SRATe 10MHZ")
+        assert [e[0] for e in other.errors()] == [-200]
+        assert len(logic.read_reply()) > 0
+        other.check(":ACQuire:SRATe 10MHZ")
+    finally:
+        other.close()

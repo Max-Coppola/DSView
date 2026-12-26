@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from conftest import short_capture
+from helpers import single
 from scpi_client import quote
 
 
@@ -60,9 +60,7 @@ def test_trace_height(logic):
 
 
 def test_view_zoom_and_scroll(logic):
-    short_capture(logic)
-    logic.check(":SINGle")
-    logic.opc()
+    single(logic)
     assert logic.ask_int(":DISPlay:VIEW:WIDTh?") > 0
 
     logic.check(":DISPlay:VIEW:FIT")
@@ -102,3 +100,10 @@ def test_remote_options_keep_connection(dsview, scpi):
     scpi.check(':SYSTem:OPTion "remoteMaxBlockMB",64')
     scpi.opc()
     assert scpi.query("*IDN?").startswith("DreamSourceLab")
+
+
+def test_no_dialog(scpi):
+    # With no dialog open there is nothing to report or close. Started with
+    # --remote, DSView skips its start-up hints.
+    assert scpi.query(":SYSTem:DIALog?") == '"",""'
+    scpi.check(":SYSTem:DIALog:CLOSe")

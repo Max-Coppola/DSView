@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from conftest import use_mode
+from helpers import use_mode
 from scpi_client import quote, split_values, unquote
 
 # Profile (.dsc) keys and the command that sets each. A key missing here
@@ -104,9 +104,10 @@ def command_exists(lines, spec):
 @pytest.mark.parametrize("mode", ["LOGIC", "DSO", "ANALOG"])
 def test_device_keys_mapped(scpi, mode):
     use_mode(scpi, mode)
+    # Each line is <key>,<command>,"<display name>".
     lines = scpi.query_block(":DEVice:KEYS?").decode().splitlines()
     assert lines
-    unmapped = [l for l in lines if l.endswith(",UNMAPPED")]
+    unmapped = [l for l in lines if split_values(l)[1] == "UNMAPPED"]
     assert unmapped == []
 
 
@@ -147,13 +148,17 @@ def test_profile_parity(scpi, mode):
 
 
 def test_device_options_round_trip(logic):
+    # Values go back as listed: strings quoted, numbers not.
     for mnemonic in logic.ask_list(":DEVice:OPTion:LIST?"):
-        values = logic.ask_list(":DEVice:OPTion:VALues? %s" % mnemonic)
+        values = split_values(logic.query(":DEVice:OPTion:VALues? %s" % mnemonic))
         old = logic.query(":DEVice:OPTion? %s" % mnemonic)
         for v in values[:4]:
-            logic.check(":DEVice:OPTion %s,%s" % (mnemonic, quote(v)))
+            logic.check(":DEVice:OPTion %s,%s" % (mnemonic, v))
             logic.opc()     # a demo pattern change may load data
-            assert unquote(logic.query(":DEVice:OPTion? %s" % mnemonic)) == v
+            assert logic.query(":DEVice:OPTion? %s" % mnemonic) == v
+        # Setting the value it already has is accepted.
+        logic.check(":DEVice:OPTion %s,%s" % (mnemonic, values[0]), ":DEVice:OPTion %s,%s" % (mnemonic, values[0]))
+        logic.opc()
         logic.check(":DEVice:OPTion %s,%s" % (mnemonic, old))
         logic.opc()
     logic.check(':DEVice:OPTion PATTERN,"random"')
@@ -208,6 +213,7 @@ def test_logic_trigger(logic):
 def test_application_options(scpi):
     names = scpi.ask_list(":SYSTem:OPTion:LIST?")
     assert "fontSize" in names and "dsoPersistenceMs" in names
+    before = {name: scpi.query(":SYSTem:OPTion? %s" % quote(name)) for name in names}
 
     for name in names:
         if name.startswith("remote") or name == "logLevel":
@@ -234,6 +240,13 @@ def test_application_options(scpi):
 
     scpi.expect_error(':SYSTem:OPTion "noSuchOption",1', -224)
     scpi.expect_error(':SYSTem:OPTion "dsoPersistenceMs",10001', -222)
+    # The decoder font width minimum and maximum push each other, as in the
+    # dialog, so one pass may not restore both.
+    for _ in range(2):
+        for name, value in before.items():
+            scpi.check(":SYSTem:OPTion %s,%s" % (quote(name), value))
+    after = {name: scpi.query(":SYSTem:OPTion? %s" % quote(name)) for name in names}
+    assert after == before
 
 
 def test_help_lists_every_command_once(scpi):

@@ -4,16 +4,11 @@ waves."""
 import json
 import math
 import struct
-import time
 
 import pytest
 
+from helpers import measured, record, single
 from scpi_client import quote
-
-
-def single(c):
-    c.check(":SINGle")
-    c.opc()
 
 
 def test_timebase_and_vdiv(dso):
@@ -56,7 +51,6 @@ def test_capture_and_data(dso):
     csv = dso.query_block(":DATA?").decode()
     assert len(csv.splitlines()) >= pre["samples"]
     dso.expect_error(":DATA:FORMat VCD;:DATA?", -221)
-    dso.check(":DATA:FORMat RAW")
 
 
 def test_continuous_run(dso):
@@ -75,18 +69,15 @@ def test_measurements(dso):
     types = dso.ask_list(":MEASure:TYPEs?")
     assert "FREQ" in types and "VPP" in types
 
-    freq = dso.ask_float(":MEASure:VALue? FREQ,CHAN0")
-    assert freq > 0 and math.isfinite(freq)
-    vpp = dso.ask_float(":MEASure:VALue? VPP,CHAN0")
-    assert vpp > 0
+    assert measured(dso.ask_float(":MEASure:VALue? FREQ,CHAN0")) > 0
+    assert measured(dso.ask_float(":MEASure:VALue? VPP,CHAN0")) > 0
 
     hist = json.loads(dso.query(":MEASure:HISTogram? CHAN0"))
     assert hist["samples"] > 0
     assert len(hist["value_bins"]) == 128
     assert hist["vmax_mv"] > hist["vmin_mv"]
 
-    phase = dso.query(":MEASure:PHASe? CHAN0,CHAN1")
-    assert phase
+    assert -360 <= measured(dso.ask_float(":MEASure:PHASe? CHAN0,CHAN1")) <= 360
 
     # Measure1..Measure10 of the measurement bar.
     dso.check(":MEASure:SLOT1 FREQ,CHAN0")
@@ -112,11 +103,13 @@ def test_fft(dso):
     try:
         single(dso)
         pre = json.loads(dso.query(":FFT:PREamble?"))
+        assert pre["channel"] == 0
+        assert pre["bins"] == pre["length"] // 2 + 1
+        assert pre["bin_hz"] > 0
         data = dso.query_block(":FFT:DATA?")
-        assert len(data) % 8 == 0 and len(data) > 0
-        bins = struct.unpack("<%dd" % (len(data) // 8), data)
+        assert len(data) == 8 * pre["bins"]
+        bins = struct.unpack("<%dd" % pre["bins"], data)
         assert all(math.isfinite(b) for b in bins)
-        assert pre
         for view in ("LIN", "DBV"):
             dso.check(":FFT:VIEW " + view)
             assert dso.query(":FFT:VIEW?") == view
@@ -162,11 +155,7 @@ def test_analog(analog):
 
     # The data recorder only runs continuously.
     analog.expect_error(":SINGle", -221)
-    analog.check(":RUN")
-    analog.opc()
-    time.sleep(1)
-    analog.check(":STOP")
-    analog.opc()
+    record(analog)
 
     analog.check(":DATA:FORMat RAW", ":DATA:SOURce ALL", ":DATA:STARt 0", ":DATA:STOP 0")
     pre = json.loads(analog.query(":DATA:PREamble?"))

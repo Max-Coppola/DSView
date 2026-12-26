@@ -2,10 +2,12 @@
 standard VISA client."""
 
 import os
+import subprocess
 import sys
 
 import pytest
 
+from helpers import single, wait_until
 from scpi_client import ScpiClient
 
 
@@ -37,11 +39,22 @@ def test_several_clients(dsview):
             c.close()
 
 
-def test_client_disconnect_mid_query(dsview, scpi):
+def test_client_disconnect_mid_query(dsview, logic):
+    # The client goes away while its reply is still being made.
+    single(logic)
     c = ScpiClient.tcp(dsview.port)
-    c.write(":SYSTem:HELP:HEADers?")
+    c.write(":DATA:FORMat CSV;:DATA?")
     c.close()
-    scpi.opc()
+    wait_until(lambda: logic.query(":ACQuire:STATe?") == "STOP", "the export did not end")
+
+
+def test_second_instance_exits(dsview):
+    # Another DSView asked to listen on the same port quits before it opens
+    # a device, instead of taking the analyser from the first one.
+    second = subprocess.run([dsview.binary, "-l", "0", "--remote=%d" % dsview.port],
+                            env=dsview.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    assert second.returncode == 2, second.stdout.decode(errors="replace")
+    assert dsview.alive()
 
 
 def test_servers_logged(dsview, scpi):
@@ -70,10 +83,7 @@ def test_rw_lock_released_on_disconnect(dsview, scpi):
     c.check(":SYSTem:RWLock")
     assert scpi.query(":SYSTem:RWLock?") == "1"
     c.close()
-    for _ in range(50):
-        if scpi.query(":SYSTem:RWLock?") == "0":
-            break
-    assert scpi.query(":SYSTem:RWLock?") == "0"
+    wait_until(lambda: scpi.query(":SYSTem:RWLock?") == "0", "lock not released")
 
 
 def test_pyvisa(dsview, logic):
@@ -96,6 +106,5 @@ def test_pyvisa(dsview, logic):
 
         assert inst.query(":SYSTem:ERRor?") == '0,"No error"'
     finally:
-        inst.write(":DATA:SOURce ALL;:DATA:STOP 0")
         inst.close()
         rm.close()

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from conftest import long_capture, short_capture
+from helpers import long_capture, short_capture
 from scpi_client import quote
 
 
@@ -51,7 +51,8 @@ def test_i2c(dsview, proto):
     proto.opc()
 
     csv = proto.query_block(":DECoder0:DATA?").decode()
-    rows = [l for l in csv.splitlines() if l.strip()]
+    header, *rows = [l for l in csv.splitlines() if l.strip()]
+    assert "Time" in header, csv[:500]
     assert len(rows) > 2, csv[:500]
     assert any("Address" in r or "Start" in r for r in rows), csv[:500]
 
@@ -79,12 +80,13 @@ def test_i2c(dsview, proto):
     assert proto.query(":DECoder0:ROW0:SHOW?") == "0"
     proto.check(":DECoder0:ROW0:SHOW ON")
 
-    # Decoders and channels share one order in the view.
-    proto.check(":DECoder0:ORDer 3")
-    assert proto.ask_int(":DECoder0:ORDer?") == 3
+    # Decoders and channels share one order in the view: moving CH0 in
+    # front of the decoder moves the decoder down.
+    proto.check(":DECoder0:ORDer 0")
+    assert proto.ask_int(":DECoder0:ORDer?") == 0
+    assert proto.ask_int(":CHAN0:ORDer?") == 1
     proto.check(":CHAN0:ORDer 0")
-    assert proto.ask_int(":CHAN0:ORDer?") == 0
-    assert proto.ask_int(":DECoder0:ORDer?") == 3
+    assert proto.ask_int(":DECoder0:ORDer?") == 1
 
     proto.check(":DECoder0:DELete")
     assert proto.ask_int(":DECoder:COUNt?") == 0
@@ -105,8 +107,8 @@ def test_decoders_refused_while_running(proto):
     long_capture(proto)
     try:
         proto.check(":RUN")
-        if proto.query(":ACQuire:STATe?") == "RUN":
-            proto.expect_error(':DECoder:ADD "1:i2c"', -221)
+        assert proto.query(":ACQuire:STATe?") in ("RUN", "WAIT")
+        proto.expect_error(':DECoder:ADD "1:i2c"', -221)
     finally:
         proto.check(":STOP")
         proto.opc()

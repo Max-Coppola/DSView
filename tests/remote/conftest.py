@@ -12,20 +12,17 @@ is set (then it opens on $DISPLAY). DSVIEW_TEST_KEEP keeps the temporary
 home directory, which holds DSView's log.
 """
 
-import json
 import os
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(__file__))
-
-from scpi_client import ScpiClient  # noqa: E402
+from helpers import short_capture, use_mode
+from scpi_client import ScpiClient
 
 CONFIG = """[UserHistory]
 showDocuments=false
@@ -62,11 +59,13 @@ class DSViewProcess:
         self.port = _free_port()
         self.local_path = os.path.join(self.runtime, "dsview.sock")
 
+        self.binary = binary
         env = dict(os.environ)
         env["HOME"] = self.home
         env["XDG_RUNTIME_DIR"] = self.runtime
         if not os.environ.get("DSVIEW_TEST_DISPLAY"):
             env["QT_QPA_PLATFORM"] = "offscreen"
+        self.env = env
 
         self.log_path = os.path.join(self.root, "dsview.log")
         self.log = open(self.log_path, "wb")
@@ -74,7 +73,11 @@ class DSViewProcess:
             [binary, "-l", "3", "--remote=%d" % self.port, "--remote-local"],
             env=env, stdout=self.log, stderr=subprocess.STDOUT)
 
-        self._wait_ready()
+        try:
+            self._wait_ready()
+        except BaseException:
+            self.stop()
+            raise
 
     def _wait_ready(self):
         deadline = time.time() + 90
@@ -89,6 +92,8 @@ class DSViewProcess:
             try:
                 if c.query("*IDN?").startswith("DreamSourceLab,") and c.query(":SYSTem:MODE?"):
                     return
+            except OSError:
+                time.sleep(0.5)
             finally:
                 c.close()
         raise RuntimeError("DSView did not answer:\n" + self.log_text())
@@ -103,6 +108,8 @@ class DSViewProcess:
         return self.proc.poll() is None
 
     def stop(self):
+        if self.log.closed:
+            return
         if self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -136,60 +143,14 @@ def scpi(dsview):
         c.close()
 
 
-def use_mode(c, mode):
-    """A demo device in LOGIC, DSO or ANALOG mode, stopped. The demo driver
-    lists more than one device; not every one has every mode."""
-    if c.query(":ACQuire:STATe?") != "STOP":
-        c.write(":STOP")
-        c.opc()
-
-    info = json.loads(c.query(":SYSTem:DEVice:INFO?"))
-    if info["kind"] != "DEMO" or mode not in info["modes"]:
-        for i, name in enumerate(c.ask_list(":SYSTem:DEVice:LIST?")):
-            if not name.startswith("Demo"):
-                continue
-            c.check(":SYSTem:DEVice %d,FORCE" % i)
-            c.opc()
-            info = json.loads(c.query(":SYSTem:DEVice:INFO?"))
-            if mode in info["modes"]:
-                break
-        else:
-            raise AssertionError("no demo device with %s mode" % mode)
-
-    if c.query(":SYSTem:MODE?") != mode:
-        c.check(":SYSTem:MODE " + mode)
-        c.opc()
-    assert c.query(":SYSTem:MODE?") == mode
-
-
-def set_points(c, wanted):
-    """The listed sample count nearest to wanted."""
-    points = [int(p) for p in c.ask_list(":ACQuire:POINts:LIST?")]
-    best = min(points, key=lambda p: abs(p - wanted))
-    c.check(":ACQuire:POINts %d" % best)
-    return best
-
-
-def short_capture(c):
-    """10 MHz, about 128 k samples."""
-    c.check(":ACQuire:SRATe 10MHZ")
-    return set_points(c, 131072)
-
-
-def long_capture(c):
-    """Settings for a capture that runs for about 10 s."""
-    rates = [int(r) for r in c.ask_list(":ACQuire:SRATe:LIST?")]
-    c.check(":ACQuire:SRATe %d" % min(rates))
-    times = [float(t) for t in c.ask_list(":ACQuire:TIME:LIST?")]
-    c.check(":ACQuire:TIME %r" % min(times, key=lambda t: abs(t - 10)))
-
-
 @pytest.fixture
 def logic(scpi):
+    """LOGIC mode with the random pattern, which offers every sample rate,
+    set for a short capture."""
     use_mode(scpi, "LOGIC")
-    # The random pattern offers every sample rate.
     scpi.check(':DEVice:OPTion PATTERN,"random"')
     scpi.opc()
+    short_capture(scpi)
     return scpi
 
 
