@@ -25,6 +25,7 @@
 #include "remotecontroller.h"
 
 #include <math.h>
+#include <map>
 #include <set>
 #include <glib.h>
 #include <libsigrok.h>
@@ -362,6 +363,26 @@ static QString option_values(CommandContext &ctx, const DeviceKey *k)
     return list.join(",");
 }
 
+// The channels that were on before a mode change, as far as they still
+// exist. If none of them does, the first ones the mode allows are on.
+static void restore_channels(AppHandles &app, const std::map<int, bool> &chosen)
+{
+    std::vector<sr_channel*> probes = device_probes(app);
+    int on = 0;
+    for (sr_channel *p : probes){
+        auto it = chosen.find(p->index);
+        if (it != chosen.end())
+            p->enabled = it->second;
+        on += p->enabled ? 1 : 0;
+    }
+
+    if (on == 0){
+        const int limit = stream_channel_limit(app);
+        for (size_t i = 0; i < probes.size(); i++)
+            probes[i]->enabled = limit < 0 || (int)i < limit;
+    }
+}
+
 void register_device_commands(CommandRegistry &r)
 {
     const int flags = CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE;
@@ -400,12 +421,23 @@ void register_device_commands(CommandRegistry &r)
             return;
         }
 
+        // The driver turns every channel on when the operation or channel
+        // mode changes; a script keeps the channels it chose.
+        std::map<int, bool> chosen;
+        if (app.device->get_work_mode() == LOGIC
+                && (k->key == SR_CONF_OPERATION_MODE || k->key == SR_CONF_CHANNEL_MODE)){
+            for (sr_channel *p : device_probes(app))
+                chosen[p->index] = p->enabled;
+        }
+
         QString error;
         bool ok = app.sampling_bar->apply_device_options([&](QString &err){
             if (!app.device->set_config(k->key, value)){
                 err = "the device refused the value";
                 return false;
             }
+            if (!chosen.empty())
+                restore_channels(app, chosen);
             return true;
         }, error);
 

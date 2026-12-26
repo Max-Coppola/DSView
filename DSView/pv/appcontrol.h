@@ -76,6 +76,10 @@ public:
         bool        local = false;
         std::string local_name;     // empty = the saved / default name
         std::string bind;           // address to listen on, empty = loopback
+
+        // Started to be driven by a script, which may run where nobody can
+        // close a dialog.
+        bool any() const { return tcp || local; }
     };
 
     std::string        _open_file_name; 

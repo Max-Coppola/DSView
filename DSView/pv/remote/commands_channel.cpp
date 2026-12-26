@@ -48,14 +48,6 @@ static void refresh_view(AppHandles &app)
     app.view->header_updated();
 }
 
-static std::vector<sr_channel*> device_probes(AppHandles &app)
-{
-    std::vector<sr_channel*> list;
-    for (const GSList *l = app.device->get_channels(); l; l = l->next)
-        list.push_back((sr_channel*)l->data);
-    return list;
-}
-
 static view::Signal* signal_or_null(AppHandles &app, int index)
 {
     for (view::Signal *s : app.session->get_signals()){
@@ -83,11 +75,11 @@ static void set_probes_enabled(AppHandles &app, const std::vector<int> &indexes,
         std::vector<bool> next;
         for (sr_channel *p : probes)
             next.push_back(p->enabled);
+        const int before = (int)std::count(next.begin(), next.end(), true);
 
-        bool stream = false;
-        int vld = (int)probes.size();
-        if (app.device->get_work_mode() == LOGIC && app.device->get_config_bool(SR_CONF_STREAM, stream) && stream)
-            app.device->get_config_int16(SR_CONF_VLD_CH_NUM, vld);
+        const int limit = stream_channel_limit(app);
+        const bool stream = limit >= 0;
+        const int vld = stream ? limit : (int)probes.size();
 
         for (size_t i = 0; i < probes.size(); i++){
             if (all || std::find(indexes.begin(), indexes.end(), probes[i]->index) != indexes.end())
@@ -100,8 +92,10 @@ static void set_probes_enabled(AppHandles &app, const std::vector<int> &indexes,
                 next[i] = (int)i < vld;
         }
 
+        // A mode change can leave more channels on than the mode allows;
+        // turning some off must still work.
         int count = (int)std::count(next.begin(), next.end(), true);
-        if (count > vld){
+        if (count > vld && count > before){
             err = QString("stream mode allows %1 channels").arg(vld);
             return false;
         }

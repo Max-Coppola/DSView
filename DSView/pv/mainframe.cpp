@@ -1120,7 +1120,7 @@ void MainFrame::show_doc()
      AppConfig &app = AppConfig::Instance(); 
      int lan = app.frameOptions.language;
       
-    if (app.userHistory.showDocuments) {
+    if (app.userHistory.showDocuments && !AppControl::Instance()->_remote_args.any()) {
         dialogs::DSDialog dlg(this, true);
         dlg.setTitle(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DOCUMENT), "Document"));
 
@@ -1163,7 +1163,7 @@ void MainFrame::show_doc()
 void MainFrame::show_driver_hint_once()
 {
     AppConfig &app = AppConfig::Instance();
-    if (!app.userHistory.showDriverHint)
+    if (!app.userHistory.showDriverHint || AppControl::Instance()->_remote_args.any())
         return;
 
     QString text;

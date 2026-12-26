@@ -593,6 +593,18 @@ What differs from the plan, and why.
 - The analog channel unit (`map_unit`) pointed into freed memory after it was set (demo, DSLogic and file
   drivers).
 
+**Changes after use on a test rig** (a DSLogic driven by scripts over SSH):
+
+- A failed capture (overflow, hardware error) ends the operations waiting for it with an error, and the message
+  box only appears when no client was waiting. A capture that ends with no data unless a client stopped it is
+  an error too: another DSView had taken the device.
+- Started with `--remote` and the port taken, DSView exits with code 2 before opening a device. The start-up
+  hints are skipped, and `:SYSTem:DIALog?` / `:SYSTem:DIALog:CLOSe` read and close a dialog nobody can see.
+- Rate and length values between two listed ones round up to the next one instead of failing.
+- Setting a device option to its current value does nothing instead of asking the driver.
+- Stream mode: a channel change is refused only if it adds channels over the limit, operation and channel mode
+  changes keep the chosen channels, and a capture with too many channels on is refused.
+
 **Not tested.** The demo device covers almost everything, but these need hardware and were only checked for
 their error paths: calibration (DSCope), the DSO trigger settings, `:CHANnel<n>:AUTO`, and the 32-channel
 (`:EXT32`) trigger fields.

@@ -23,6 +23,10 @@
 #include "remotecontroller.h"
 #include "remoteconnection.h"
 
+#include <QApplication>
+#include <QDialog>
+#include <QWidget>
+
 #include "DSView/config.h"
 #include "../deviceagent.h"
 
@@ -115,6 +119,28 @@ void register_common_commands(CommandRegistry &r)
         QStringList list = ctx.controller()->registry().headers();
         ctx.reply_block((list.join("\n") + "\n").toUtf8());
     });
+
+    // The dialog that holds back remote changes ("GUI dialog open"), which
+    // nobody may be able to see: title and message, both empty if none.
+    r.add(":SYSTem:DIALog", 0, NULL, [](CommandContext &ctx){
+        QWidget *modal = QApplication::activeModalWidget();
+        QString title = modal != NULL ? dialog_title(modal) : QString();
+        QString text = modal != NULL ? dialog_text(modal) : QString();
+        ctx.reply(quote_string(title) + "," + quote_string(text));
+    });
+
+    // Closes it as its Cancel or close button would.
+    r.add(":SYSTem:DIALog:CLOSe", CMD_NO_GUARD, [](CommandContext &ctx){
+        ctx.require(0, 0);
+        QWidget *modal = QApplication::activeModalWidget();
+        if (modal == NULL)
+            return;
+        QDialog *dialog = qobject_cast<QDialog*>(modal);
+        if (dialog != NULL)
+            dialog->reject();
+        else
+            modal->close();
+    }, NULL);
 }
 
 } // namespace remote

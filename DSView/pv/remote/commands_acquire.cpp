@@ -30,10 +30,30 @@
 #include "../data/snapshot.h"
 
 #include <limits>
+#include <type_traits>
 #include <math.h>
 
 namespace pv {
 namespace remote {
+
+// The index of the smallest listed value that is at least v: a script
+// asking for 6 s wants at least 6 s, not an error. -1 if v is outside the
+// list's range; below it is most likely a unit mistake ("10M" is 10 mHz).
+// Durations are compared with a little slack for rounding errors.
+template <typename T>
+static int round_up_index(const std::vector<T> &list, double v)
+{
+    const double slack = std::is_floating_point<T>::value ? 1e-9 : 0;
+    int best = -1;
+    bool below_all = true;
+    for (size_t i = 0; i < list.size(); i++){
+        if ((double)list[i] <= v * (1 + slack))
+            below_all = false;
+        if ((double)list[i] >= v * (1 - slack) && (best < 0 || list[i] < list[best]))
+            best = (int)i;
+    }
+    return below_all ? -1 : best;
+}
 
 static void start_capture(CommandContext &ctx, bool instant)
 {
@@ -47,6 +67,17 @@ static void start_capture(CommandContext &ctx, bool instant)
         throw ScpiException(SCPI_EXECUTION_ERROR, "busy");
     if (!app.device->have_enabled_channel())
         throw ScpiException(SCPI_SETTINGS_CONFLICT, "no channel enabled");
+
+    // A mode change can leave more channels on than stream mode allows.
+    const int limit = stream_channel_limit(app);
+    if (limit >= 0){
+        int on = 0;
+        for (sr_channel *p : device_probes(app))
+            on += p->enabled ? 1 : 0;
+        if (on > limit)
+            throw ScpiException(SCPI_SETTINGS_CONFLICT,
+                QString("stream mode allows %1 channels, %2 are enabled").arg(limit).arg(on));
+    }
 
     QString error;
     app.trigger_dock->set_prompts_enabled(false);
@@ -105,8 +136,10 @@ void register_acquire_commands(CommandRegistry &r)
 
     r.add(":STOP", CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(0, 0);
-        if (ctx.app().session->is_working())
+        if (ctx.app().session->is_working()){
+            ctx.controller()->capture_stopped();
             ctx.app().session->stop_capture();
+        }
     }, NULL);
 
     r.add(":ACQuire:STATe", 0, NULL, [](CommandContext &ctx){
@@ -192,7 +225,9 @@ void register_acquire_commands(CommandRegistry &r)
                 ctx.app().device->get_work_mode() == DSO ? "set by :TIMebase:SCALe in DSO mode" : "the sample rate can't be changed now");
 
         double v = ctx.number(0);
-        if (v < 0 || !bar->select_sample_rate((uint64_t)llround(v)))
+        std::vector<uint64_t> rates = bar->sample_rate_values();
+        int i = round_up_index(rates, v);
+        if (v <= 0 || i < 0 || !bar->select_sample_rate(rates[i]))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " Hz; see :ACQuire:SRATe:LIST?");
     }, [](CommandContext &ctx){
         ctx.reply_int((qint64)ctx.app().sampling_bar->selected_sample_rate());
@@ -213,7 +248,9 @@ void register_acquire_commands(CommandRegistry &r)
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "the capture length can't be changed now");
 
         double v = ctx.number(0);
-        if (!bar->select_duration(v * SR_SEC(1)))
+        std::vector<double> durations = bar->duration_values();
+        int i = round_up_index(durations, v * SR_SEC(1));
+        if (v <= 0 || i < 0 || !bar->select_duration(durations[i]))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " s; see :ACQuire:TIME:LIST?");
     }, reply_duration, "<s>");
 
@@ -228,13 +265,13 @@ void register_acquire_commands(CommandRegistry &r)
 
         qint64 n = ctx.integer(0, 1, std::numeric_limits<qint64>::max());
         uint64_t rate = bar->selected_sample_rate();
-        for (double d : bar->duration_values()){
-            if (toolbars::SamplingBar::sample_count_for(d, rate) == (uint64_t)n){
-                bar->select_duration(d);
-                return;
-            }
-        }
-        throw ScpiException(SCPI_DATA_OUT_OF_RANGE, QString("%1 samples; see :ACQuire:POINts:LIST?").arg(n));
+        std::vector<double> durations = bar->duration_values();
+        std::vector<uint64_t> counts;
+        for (double d : durations)
+            counts.push_back(toolbars::SamplingBar::sample_count_for(d, rate));
+        int i = round_up_index(counts, (double)n);
+        if (i < 0 || !bar->select_duration(durations[i]))
+            throw ScpiException(SCPI_DATA_OUT_OF_RANGE, QString("%1 samples; see :ACQuire:POINts:LIST?").arg(n));
     }, [](CommandContext &ctx){
         toolbars::SamplingBar *bar = ctx.app().sampling_bar;
         ctx.reply_int((qint64)toolbars::SamplingBar::sample_count_for(bar->selected_duration(), bar->selected_sample_rate()));

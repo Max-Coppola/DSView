@@ -25,10 +25,15 @@ The servers are off by default.
 - **Command line.** These turn the servers on for one run, without changing the saved settings:
 
   ```
-  DSView --remote[=PORT]            TCP server (default port 5025)
+  DSView --remote [PORT]            TCP server (the saved port, 5025 by default)
   DSView --remote-local[=NAME]      local socket
   DSView --remote-bind=ADDRESS      listen on ADDRESS instead of 127.0.0.1
   ```
+
+  Started this way, DSView skips its start-up hints (the Document window and the driver note), since a script
+  may run it where nobody can close them. If the port or socket is taken, most likely by another DSView, it
+  prints a message and exits with code 2 before it opens a device, so it cannot take the analyser away from
+  the instance that is already running.
 
 When a server is listening, the title bar shows it, for example `DSView (Remote: 127.0.0.1:5025, dsview.sock)`.
 
@@ -143,13 +148,21 @@ command.
   the decoders are done with its data too. Set the client timeout to cover the capture.
 - `*WAI` holds this connection's later commands until then.
 - `*OPC` sets bit 0 of the event status register when everything has finished; poll it with `*ESR?`.
-- In repeat and loop mode, and for a continuous DSO or ANALOG `:RUN`, a capture counts as finished after one
-  frame. Stop it with `:STOP`.
+- A run that goes on until `:STOP` (a DSO or ANALOG `:RUN`, LOGIC loop mode) counts as finished as soon as it
+  has started. In repeat mode a capture counts as finished after one frame.
+- A capture that fails (data overflow, hardware or USB error, not enough memory) ends what waits for it with
+  an error instead of a message box. So does a capture that ends with no data although nobody stopped it,
+  which is what happens when another program has taken the device.
 
 ## Errors and status
 
 Set commands reply nothing; their errors go to the connection's error queue (32 entries). Read it with
-`:SYSTem:ERRor?` (oldest first) or `:SYSTem:ERRor:ALL?`. A query that fails gives no reply.
+`:SYSTem:ERRor?` (oldest first) or `:SYSTem:ERRor:ALL?`.
+
+A query that fails gives no reply at all, as SCPI requires, so a client without a timeout waits forever. Always
+set a timeout, and after one expires read `:SYSTem:ERRor:ALL?` to see why. Over a slow link (an SSH tunnel, for
+example) the timeout has to cover the whole of a large `:DATA?` transfer; if that is too slow, save the capture
+with `:MMEMory:STORe:DATA` and copy the file instead.
 
 | Code | Meaning | Typical cause |
 |---|---|---|
@@ -158,10 +171,10 @@ Set commands reply nothing; their errors go to the connection's error queue (32 
 | -108 | Parameter not allowed | Too many parameters. |
 | -109 | Missing parameter | |
 | -113 | Undefined header | Unknown command, or a query form that does not exist. |
-| -114 | Header suffix out of range | `:DECoder5:…` with three decoders. |
-| -200 | Execution error | A GUI dialog is open (the message names it), or DSView is busy saving. |
+| -114 | Header suffix out of range | `:DECoder5:…` with three decoders, `:CHANnel20:…` on a 16-channel device. |
+| -200 | Execution error | A GUI dialog is open (the message names it), DSView is busy reading or saving the capture for another command or client, or the capture failed. |
 | -221 | Settings conflict | Not available in this mode, on this device, or while a capture runs. |
-| -222 | Data out of range | |
+| -222 | Data out of range | Outside the allowed range, or below and above every listed value. |
 | -223 | Too much data | Over the largest data transfer; see `remoteMaxBlockMB`. |
 | -224 | Illegal parameter value | Not one of the allowed values. |
 | -230 | Data corrupt or stale | No captured data yet. |
@@ -179,6 +192,10 @@ entry. `*CLS` clears both. `*ESE` and `*SRE` hold masks; there is no service req
 - The last change wins, whether it came from the GUI or a script, and both see it.
 - While a dialog is open in the GUI, commands that change something fail with `-200` and the dialog's title;
   queries still work. Otherwise pressing OK in the dialog would overwrite the remote change.
+  `:SYSTem:DIALog?` returns the open dialog's title and message, and `:SYSTem:DIALog:CLOSe` closes it as its
+  Cancel or close button would, for a DSView whose screen nobody can see.
+- While a client reads or saves the capture, other clients' changes fail with `-200` ("busy reading or saving
+  the capture"), and the GUI is disabled, as during a save from the GUI.
 - Controls the GUI greys out during a capture refuse remote changes too (`-221`).
 - `:SYSTem:RWLock` disables the GUI's controls until `:SYSTem:LOCal`, `:SYSTem:REMote` or the locking
   connection closes. `:SYSTem:LOCal` works from any connection, so a second client can unlock a GUI that a
@@ -211,6 +228,7 @@ entry. `*CLS` clears both. `*ESE` and `*SRE` hold masks; there is no service req
 | `:SYSTem:MODE LOGic\|DSO\|ANALog` / `?` | Work mode. |
 | `:SYSTem:SETup?` / `:SYSTem:SETup <block>` | The current setup as DSView's profile (`.dsc`) JSON, and applying one. |
 | `:SYSTem:SETup:DEFault` | Load the default profile without stopping (`*RST` stops first). |
+| `:SYSTem:DIALog?`, `:SYSTem:DIALog:CLOSe` | The open dialog's title and message (both `""` if none), and closing it as Cancel would. |
 | `:MMEMory:STORe:SETup "<file>"`, `:MMEMory:LOAD:SETup "<file>"` | Save and load a profile. |
 | `:MMEMory:LOAD:DATA "<file.dsl>"[,FORCe]` | Open a saved capture. |
 | `:MMEMory:CDIRectory "<dir>"` / `?` | Directory for relative file names (default: home). |
@@ -229,9 +247,17 @@ entry. `*CLS` clears both. `*ESE` and `*SRE` hold masks; there is no service req
 | `:ACQuire:PROGress?` | 0 to 100. |
 | `:ACQuire:POINts:ACTual?` | Samples captured. |
 | `:ACQuire:MODE SINGle\|REPeat\|LOOP` / `?`, `:ACQuire:REPeat:INTerval <s>` / `?` | Collect mode and repeat interval. |
-| `:ACQuire:SRATe <Hz>` / `?`, `:ACQuire:SRATe:LIST?` | Sample rate; one of the listed values. |
+| `:ACQuire:SRATe <Hz>` / `?`, `:ACQuire:SRATe:LIST?` | Sample rate. |
 | `:ACQuire:TIME <s>` / `?`, `:ACQuire:TIME:LIST?` | Capture length as a duration (LOGIC, ANALOG). |
 | `:ACQuire:POINts <n>` / `?`, `:ACQuire:POINts:LIST?` | Capture length in samples. |
+
+The rate and the length take the values their drop-down lists offer. A value between two listed ones selects the
+next larger one, so asking for 6 s where 5 s and 10 s are listed gives 10 s; the query returns what was set. A
+value below or above every listed one is an error (`-222`): `10M` is 10 mHz in SCPI, not 10 MHz.
+
+In stream mode a capture is refused (`-221`) while more channels are on than the channel mode allows
+(`:DEVice:OPTion? CHMode` names it). Changing the operation or channel mode keeps the channels you chose, where
+the driver would turn them all on; turn some off with `:CHANnel<n>:ENABle OFF` until the capture is allowed.
 | `:ACQuire:RLE?` | Whether the selected length needs RLE compression. |
 | `:TIMebase:SCALe <s/div>` / `?`, `:TIMebase:SCALe:LIST?` | DSO time base. |
 
@@ -268,7 +294,7 @@ returns for the current device and mode.
 |---|---|
 | `:DEVice:OPTion:LIST?` | Mnemonics, e.g. `OPMODE,THRESHOLD,FILTER,…`. |
 | `:DEVice:OPTion:VALues? <option>` | Allowed values, or `min,max` for a number. |
-| `:DEVice:OPTion <option>,<value>` / `? <option>` | Set or read one. |
+| `:DEVice:OPTion <option>,<value>` / `? <option>` | Set or read one. Setting the value an option already has does nothing. `VTH` is rounded to 0.1 V, as in the dialog. |
 | `:DEVice:KEYS?` | Every setting key the driver publishes, the command that sets it and its name in a profile. |
 
 ### Channels
@@ -328,7 +354,7 @@ The level is per channel: `:CHANnel<n>:TRIGger:LEVel`.
 | `:DECoder<n>:RANGe <start>,<end>` / `?` | Decode between cursors (cursor numbers, `0` = start or end of the data). |
 | `:DECoder<n>:APPLy` | The options dialog's OK: applies the pin, option and range changes and decodes again. Until then they are staged, as in the dialog. |
 | `:DECoder<n>:STATus?` | `RUN` or `IDLE`, progress %, number of annotations. |
-| `:DECoder<n>:DATA? [<row>{,<row>}]` | The protocol list as CSV (`Id,Time[ns],<rows>`); rows by their position in `:ROW:LIST?`. |
+| `:DECoder<n>:DATA? [<row>{,<row>}]` | The protocol list as CSV (`Id,Time[ns],<rows>`); rows by their position in `:ROW:LIST?`. Needs the capture stopped and the decoder finished. |
 | `:MMEMory:STORe:DECoder<n> "<file>"` | The protocol list's export. |
 | `:DECoder<n>:ROW:LIST?`, `:DECoder<n>:ROW<n>:SHOW`, `:DECoder<n>:LIST:ROW<n>:SHOW`, `:DECoder<n>[:LAYer<n>]:SHOW` | Rows shown in the view and in the protocol list. |
 | `:DECoder<n>:LABel`, `:COLor`, `:ORDer`, `:FORMat HEX\|DEC\|OCT\|BIN\|ASCII` | Display of the trace. |
@@ -349,7 +375,7 @@ The level is per channel: `:CHANnel<n>:TRIGger:LEVel`.
 | `:MEASure:HISTogram? CHAN<n>` | DSO value and period histograms, with jitter, as JSON. |
 | `:MEASure:PHASe?\|DELay?\|SKEW? CHAN<a>,CHAN<b>` | DSO channel-to-channel measurement (degrees, seconds). |
 | `:SEARch:CHANnel<n> X\|LOW\|HIGH\|RISE\|FALL\|EDGE` / `?`, `:SEARch:CLEar` | The search pattern (LOGIC). |
-| `:SEARch:NEXT?`, `:SEARch:PREVious?` | Sample of the next or previous match, `-1` if none; the view moves to it. |
+| `:SEARch:NEXT?`, `:SEARch:PREVious?` | Sample of the next or previous match, `-1` if none; the view moves to it. Needs the capture stopped. |
 
 ### Oscilloscope analysis
 
@@ -394,7 +420,7 @@ saved, and applied the way its dialog applies it.
 | `transDecoderDlg` | bool | `remoteTcpEnable`, `remoteBindAny`, `remoteLocalEnable` | bool |
 | `trigPosDisplayInMid`, `displayProfileInBar` | bool | `remoteTcpPort` | 1..65535 |
 | `swapBackBufferAlways`, `autoScrollLatestData` | bool | `remoteLocalName` | string |
-| `verticalScrollIsZoom`, `antialias` | bool | `remoteMaxBlockMB` | 1..1024 |
+| `verticalScrollIsZoom`, `antialias` | bool | `remoteMaxBlockMB` | 1..999 (a block header holds at most 9 length digits) |
 | `fontSize` | depends on the platform | `showDocuments`, `showDriverHint` | bool |
 | `traceHeightFactor` | 0.5..20 | `minDecoderFontWidthPercent`, `maxDecoderFontWidthPercent` | 25..250 |
 | `rulerTimeUnits` | `TIME` or `SAMPles` | `decoderDynamicFontWidth`, `dontAskSaveOnExit` | bool |

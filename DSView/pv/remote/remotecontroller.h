@@ -114,6 +114,11 @@ public:
     // its message box instead.
     bool capture_failed(int session_error);
 
+    // A client stopped the capture: ending with no data is then expected.
+    inline void capture_stopped(){
+        _capture_stopped = true;
+    }
+
     // Marks the capture (and its decoders) as in use by a remote job, as the
     // GUI's progress dialogs do: the GUI is disabled and commands that could
     // change the capture are refused, from every connection. Nests.
@@ -166,6 +171,7 @@ private:
     int                     _gui_block;
     RemoteConnection        *_rw_lock_owner;
     bool                    _failure_reported;  // capture ops already ended with an error
+    bool                    _capture_stopped;
     QString                 _listen_summary;
 };
 

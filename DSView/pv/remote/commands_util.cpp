@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <QDir>
 #include <QFileInfo>
+#include <QMessageBox>
 #include <glib.h>
 
 #include "../sigsession.h"
@@ -34,6 +35,7 @@
 #include "../view/decodetrace.h"
 #include "../view/view.h"
 #include "../data/snapshot.h"
+#include "../toolbars/titlebar.h"
 
 namespace pv {
 namespace remote {
@@ -162,6 +164,44 @@ data::Snapshot* mode_snapshot(AppHandles &app)
 uint64_t snapshot_samples(int mode, data::Snapshot *snap)
 {
     return mode == LOGIC ? snap->get_ring_sample_count() : snap->get_sample_count();
+}
+
+QString dialog_title(QWidget *dialog)
+{
+    QString title = dialog->windowTitle();
+    if (title.isEmpty()){
+        toolbars::TitleBar *bar = dialog->findChild<toolbars::TitleBar*>();
+        if (bar != NULL)
+            title = bar->title();
+    }
+    return title.isEmpty() ? QString(dialog->metaObject()->className()) : title;
+}
+
+QString dialog_text(QWidget *dialog)
+{
+    QMessageBox *box = qobject_cast<QMessageBox*>(dialog);
+    if (box == NULL)
+        box = dialog->findChild<QMessageBox*>();
+    return box != NULL ? box->text() : QString();
+}
+
+std::vector<sr_channel*> device_probes(AppHandles &app)
+{
+    std::vector<sr_channel*> list;
+    for (const GSList *l = app.device->get_channels(); l; l = l->next)
+        list.push_back((sr_channel*)l->data);
+    return list;
+}
+
+int stream_channel_limit(AppHandles &app)
+{
+    bool stream = false;
+    int vld = 0;
+    if (app.device->get_work_mode() != LOGIC
+            || !app.device->get_config_bool(SR_CONF_STREAM, stream) || !stream
+            || !app.device->get_config_int16(SR_CONF_VLD_CH_NUM, vld))
+        return -1;
+    return vld;
 }
 
 QString gvariant_text(GVariant *v)

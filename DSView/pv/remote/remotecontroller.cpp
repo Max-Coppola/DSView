@@ -55,6 +55,7 @@ RemoteController::RemoteController(const AppHandles &app, QObject *parent) :
     _gui_block = 0;
     _rw_lock_owner = NULL;
     _failure_reported = false;
+    _capture_stopped = false;
 
     connect(_server, SIGNAL(new_connection(QIODevice*,QString)),
             this, SLOT(on_new_connection(QIODevice*,QString)));
@@ -185,12 +186,8 @@ void RemoteController::check_guards(const Command *cmd, bool query)
     int flags = cmd->flags;
 
     QWidget *modal = QApplication::activeModalWidget();
-    if (!query && !(flags & CMD_NO_GUARD) && modal != NULL){
-        QString title = modal->windowTitle();
-        if (title.isEmpty())
-            title = modal->metaObject()->className();
-        throw ScpiException(SCPI_EXECUTION_ERROR, "GUI dialog open: " + title);
-    }
+    if (!query && !(flags & CMD_NO_GUARD) && modal != NULL)
+        throw ScpiException(SCPI_EXECUTION_ERROR, "GUI dialog open: " + dialog_title(modal) + "; see :SYSTem:DIALog?");
 
     if (!query && !(flags & CMD_NO_GUARD) && _gui_block > 0)
         throw ScpiException(SCPI_EXECUTION_ERROR, "busy reading or saving the capture");
@@ -373,9 +370,15 @@ void RemoteController::OnMessage(int msg)
             capture_failed(_app.session->get_error());
             _failure_reported = true;
         }
+        else if (!_capture_stopped && has_operation_kind("capture")
+                 && snapshot_samples(_app.device->get_work_mode(), mode_snapshot(_app)) == 0){
+            // As when another program has taken the device.
+            end_operations("capture", SCPI_EXECUTION_ERROR, "capture ended with no data");
+        }
         else{
             end_after_decoding("capture");
         }
+        _capture_stopped = false;
         break;
 
     case DSV_MSG_CURRENT_DEVICE_DETACHED:

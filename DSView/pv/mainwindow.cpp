@@ -394,7 +394,7 @@ namespace pv
 
         // Servers asked for on the command line have to listen.
         const AppControl::RemoteArgs &args = AppControl::Instance()->_remote_args;
-        return restart_remote() || !(args.tcp || args.local);
+        return restart_remote() || !args.any();
     }
 
     bool MainWindow::restart_remote()

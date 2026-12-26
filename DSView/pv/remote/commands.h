@@ -30,6 +30,7 @@
 // registers the SCPI commands of one area.
 
 struct sr_channel;
+class QWidget;
 typedef struct _GVariant GVariant;
 
 namespace pv {
@@ -90,6 +91,18 @@ uint64_t snapshot_samples(int mode, data::Snapshot *snap);
 
 // A device or decoder value as text: a string as is, numbers plainly.
 QString gvariant_text(GVariant *v);
+
+// The title of a modal dialog and its message, if it is a message box. Our
+// dialogs draw their own title bar, so windowTitle() is empty for them.
+QString dialog_title(QWidget *dialog);
+QString dialog_text(QWidget *dialog);
+
+// In LOGIC stream mode, the number of channels the channel mode allows;
+// -1 otherwise.
+int stream_channel_limit(AppHandles &app);
+
+// The device's channels, in the order the driver lists them.
+std::vector<sr_channel*> device_probes(AppHandles &app);
 
 // Throws -221 while a capture runs, -200 while data is being saved.
 void require_idle(AppHandles &app);
