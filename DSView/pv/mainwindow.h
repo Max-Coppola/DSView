@@ -106,8 +106,8 @@ public slots:
     void restore_dock();
 
     // Applies the remote control settings: starts, restarts or stops the
-    // servers.
-    void restart_remote();
+    // servers. Returns false if one could not listen.
+    bool restart_remote();
 
 private slots:
 	void on_load_file(QString file_name);
@@ -159,7 +159,7 @@ public:
     
 private: 
 	void setup_ui();
-    void setup_remote();
+    bool setup_remote();
     void retranslateUi(); 
     bool eventFilter(QObject *object, QEvent *event);
     bool event(QEvent *event) override;

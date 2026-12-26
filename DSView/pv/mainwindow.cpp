@@ -355,7 +355,13 @@ namespace pv
             }
         }
 
-        setup_remote();
+        // Started with --remote and its port or socket is taken, most
+        // likely by another DSView: quit before taking the device from it.
+        if (!setup_remote()){
+            fprintf(stderr, "DSView: the remote control port or socket is in use; is DSView already running?\n");
+            QTimer::singleShot(0, [](){ QCoreApplication::exit(2); });
+            return;
+        }
 
         on_load_device_first();
     }
@@ -367,7 +373,7 @@ namespace pv
         _remote = NULL;
     }
 
-    void MainWindow::setup_remote()
+    bool MainWindow::setup_remote()
     {
         remote::AppHandles h;
         h.main = this;
@@ -386,10 +392,12 @@ namespace pv
         _remote = new remote::RemoteController(h, this);
         connect(_remote, SIGNAL(status_changed(QString)), this, SLOT(on_remote_status(QString)));
 
-        restart_remote();
+        // Servers asked for on the command line have to listen.
+        const AppControl::RemoteArgs &args = AppControl::Instance()->_remote_args;
+        return restart_remote() || !(args.tcp || args.local);
     }
 
-    void MainWindow::restart_remote()
+    bool MainWindow::restart_remote()
     {
         AppConfig &app = AppConfig::Instance();
         const AppControl::RemoteArgs &args = AppControl::Instance()->_remote_args;
@@ -407,10 +415,10 @@ namespace pv
         if (!opt.tcp_enable && !opt.local_enable){
             _remote->stop();
             on_remote_status("");
-            return;
+            return true;
         }
 
-        _remote->start(opt);
+        return _remote->start(opt);
     }
 
     void MainWindow::on_remote_status(QString text)
@@ -507,6 +515,13 @@ namespace pv
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_UNDEFINED_ERROR), "Undefined Error");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_UNDEFINED_ERROR_DET), "Not expected error!");
             break;
+        }
+
+        // A script waiting for this capture gets the error, instead of a
+        // message box nobody may be there to close.
+        if (_remote != NULL && _remote->capture_failed(_session->get_error())){
+            _session->clear_error();
+            return;
         }
 
         pv::dialogs::DSMessageBox msg(this, title);

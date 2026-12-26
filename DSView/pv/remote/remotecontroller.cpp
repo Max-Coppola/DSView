@@ -54,6 +54,7 @@ RemoteController::RemoteController(const AppHandles &app, QObject *parent) :
     _next_job_id = 1;
     _gui_block = 0;
     _rw_lock_owner = NULL;
+    _failure_reported = false;
 
     connect(_server, SIGNAL(new_connection(QIODevice*,QString)),
             this, SLOT(on_new_connection(QIODevice*,QString)));
@@ -88,7 +89,7 @@ void RemoteController::register_commands()
     register_display_commands(_registry);
 }
 
-QString RemoteController::start(const RemoteOptions &opt)
+bool RemoteController::start(const RemoteOptions &opt)
 {
     // Open connections stay: a client can change the listening options
     // without losing its own session.
@@ -98,6 +99,7 @@ QString RemoteController::start(const RemoteOptions &opt)
 
     QStringList parts;
     QString err;
+    bool ok = true;
 
     if (opt.tcp_enable)
     {
@@ -113,6 +115,7 @@ QString RemoteController::start(const RemoteOptions &opt)
         }
         else{
             dsv_warn("Remote control: can't listen on TCP port %d: %s", opt.tcp_port, err.toUtf8().data());
+            ok = false;
         }
     }
 
@@ -127,12 +130,13 @@ QString RemoteController::start(const RemoteOptions &opt)
         else{
             dsv_warn("Remote control: can't listen on local socket %s: %s",
                      name.toUtf8().data(), err.toUtf8().data());
+            ok = false;
         }
     }
 
     _listen_summary = parts.join(", ");
     update_status();
-    return _listen_summary;
+    return ok;
 }
 
 void RemoteController::stop()
@@ -364,7 +368,14 @@ void RemoteController::OnMessage(int msg)
         break;
 
     case DSV_MSG_END_COLLECT_WORK:
-        end_after_decoding("capture");
+        // A failed capture can end before the GUI hears of the failure.
+        if (_app.session->get_error() != SigSession::No_err && has_operation_kind("capture")){
+            capture_failed(_app.session->get_error());
+            _failure_reported = true;
+        }
+        else{
+            end_after_decoding("capture");
+        }
         break;
 
     case DSV_MSG_CURRENT_DEVICE_DETACHED:
@@ -372,6 +383,27 @@ void RemoteController::OnMessage(int msg)
         end_operations("capture", SCPI_HARDWARE_MISSING, "device changed");
         break;
     }
+}
+
+bool RemoteController::capture_failed(int session_error)
+{
+    bool reported = _failure_reported;
+    _failure_reported = false;
+
+    if (!has_operation_kind("capture"))
+        return reported;
+
+    QString reason;
+    switch (session_error){
+    case SigSession::Hw_err:        reason = "hardware error, replug the device"; break;
+    case SigSession::Malloc_err:    reason = "not enough memory for this capture"; break;
+    case SigSession::Pkt_data_err:  reason = "unexpected data from the device"; break;
+    case SigSession::Data_overflow: reason = "data overflow, the USB link is too slow for this sample rate"; break;
+    default:                        reason = "unknown error"; break;
+    }
+    end_operations("capture", session_error == SigSession::Hw_err ? SCPI_HARDWARE_MISSING : SCPI_EXECUTION_ERROR,
+                   "capture failed: " + reason);
+    return true;
 }
 
 // The decoders run on the captured data right after a capture; an

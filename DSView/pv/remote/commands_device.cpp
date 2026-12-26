@@ -389,6 +389,17 @@ void register_device_commands(CommandRegistry &r)
         if (g_variant_is_floating(value))
             g_variant_ref_sink(value);
 
+        // Setting the value an option already has changes nothing, and must
+        // not fail on a driver that refuses it.
+        GVariant *current = app.device->get_config(k->key);
+        bool same = current != NULL && g_variant_equal(current, value);
+        if (current != NULL)
+            g_variant_unref(current);
+        if (same){
+            g_variant_unref(value);
+            return;
+        }
+
         QString error;
         bool ok = app.sampling_bar->apply_device_options([&](QString &err){
             if (!app.device->set_config(k->key, value)){

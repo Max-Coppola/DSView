@@ -74,9 +74,9 @@ public:
     ~RemoteController();
 
     // Starts the servers that opt enables, or restarts them with new
-    // options; open connections are kept. Returns a one-line summary, e.g.
-    // "127.0.0.1:5025, /run/user/1000/dsview.sock".
-    QString start(const RemoteOptions &opt);
+    // options; open connections are kept. Returns false if one of them
+    // could not listen (its port or socket is taken).
+    bool start(const RemoteOptions &opt);
 
     // Stops listening and closes every connection.
     void stop();
@@ -108,6 +108,11 @@ public:
 
     // As end_operations(), once the decoders have finished with the data.
     void end_after_decoding(const QString &kind);
+
+    // A capture failed (a SigSession error): the clients waiting for it get
+    // the error. Returns false if no client was waiting, so the GUI shows
+    // its message box instead.
+    bool capture_failed(int session_error);
 
     // Marks the capture (and its decoders) as in use by a remote job, as the
     // GUI's progress dialogs do: the GUI is disabled and commands that could
@@ -160,6 +165,7 @@ private:
     int                     _next_job_id;
     int                     _gui_block;
     RemoteConnection        *_rw_lock_owner;
+    bool                    _failure_reported;  // capture ops already ended with an error
     QString                 _listen_summary;
 };
 
