@@ -30,7 +30,6 @@
 
 #include "../sigsession.h"
 #include "../view/dsosignal.h"
-#include "../data/dsosnapshot.h"
 #include "../view/dsoanalysis.h"
 #include "../ui/langresource.h"
 
@@ -321,7 +320,7 @@ void DsoHistogram::compute()
         return;
     }
 
-    const view::DsoHistogram h = view::dso_histogram(dsoSig, _session->cur_snap_samplerate());
+    const view::DsoHistogramData h = view::dso_histogram(dsoSig, _session->cur_snap_samplerate());
     if (!h.valid) {
         _stats_label->setText(
             L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIST_NO_DATA),

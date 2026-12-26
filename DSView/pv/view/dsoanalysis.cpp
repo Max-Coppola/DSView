@@ -56,9 +56,9 @@ static double sample_ns(DsoSignal *sig, double session_samplerate)
     return (samplerate > 0) ? 1e9 / samplerate : 0.0;
 }
 
-DsoHistogram dso_histogram(DsoSignal *sig, double session_samplerate)
+DsoHistogramData dso_histogram(DsoSignal *sig, double session_samplerate)
 {
-    DsoHistogram h;
+    DsoHistogramData h;
 
     if (sig == NULL || !sig->enabled())
         return h;
@@ -90,10 +90,10 @@ DsoHistogram dso_histogram(DsoSignal *sig, double session_samplerate)
     }
     const double vspan = (vmax > vmin) ? (vmax - vmin) : 1.0;
 
-    h.value_bins.assign(DsoHistogram::Bins, 0.0);
+    h.value_bins.assign(DsoHistogramData::Bins, 0.0);
     for (uint64_t i = 0; i < n; i++) {
-        int b = (int)((volt(i) - vmin) / vspan * (DsoHistogram::Bins - 1));
-        b = max(0, min(DsoHistogram::Bins - 1, b));
+        int b = (int)((volt(i) - vmin) / vspan * (DsoHistogramData::Bins - 1));
+        b = max(0, min(DsoHistogramData::Bins - 1, b));
         h.value_bins[b] += 1.0;
     }
 
@@ -130,11 +130,11 @@ DsoHistogram dso_histogram(DsoSignal *sig, double session_samplerate)
         for (double p : periods)
             var += (p - pmean) * (p - pmean);
 
-        h.period_bins.assign(DsoHistogram::Bins, 0.0);
+        h.period_bins.assign(DsoHistogramData::Bins, 0.0);
         const double pspan = (pmax > pmin) ? (pmax - pmin) : 1.0;
         for (double p : periods) {
-            int b = (int)((p - pmin) / pspan * (DsoHistogram::Bins - 1));
-            b = max(0, min(DsoHistogram::Bins - 1, b));
+            int b = (int)((p - pmin) / pspan * (DsoHistogramData::Bins - 1));
+            b = max(0, min(DsoHistogramData::Bins - 1, b));
             h.period_bins[b] += 1.0;
         }
 

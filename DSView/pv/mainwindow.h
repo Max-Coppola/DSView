@@ -160,6 +160,7 @@ public:
 private: 
 	void setup_ui();
     bool setup_remote();
+    void prepare_profile();
     void retranslateUi(); 
     bool eventFilter(QObject *object, QEvent *event);
     bool event(QEvent *event) override;

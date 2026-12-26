@@ -58,10 +58,6 @@ public:
 
     bool start(Kind kind);
 
-    inline bool is_running(){
-        return _running;
-    }
-
     inline const QString& error(){
         return _error;
     }

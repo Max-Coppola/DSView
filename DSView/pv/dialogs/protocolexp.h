@@ -59,7 +59,6 @@ private:
         QString title;
         const data::decode::Row *row;
         int     row_index;
-        uint64_t    read_index;
     };
 
 public:

@@ -57,10 +57,21 @@ void usage()
 		"  -h, -?, --help                  Show help option\n"
 		"\n"
 		"Remote control (SCPI):\n"
-		"  -r, --remote[=PORT]             Listen on TCP, by default 127.0.0.1:5025\n"
+		"  -r, --remote [PORT]             Listen on TCP at 127.0.0.1, on PORT or the saved port (5025)\n"
 		"  --remote-local[=NAME]           Listen on a local socket (Unix socket / named pipe)\n"
 		"  --remote-bind=ADDR              Listen on ADDR instead of 127.0.0.1 (no authentication!)\n"
 		"\n", DS_BIN_NAME, DS_DESCRIPTION);
+}
+
+static bool is_number(const char *s)
+{
+	if (*s == '\0')
+		return false;
+	for (; *s != '\0'; s++){
+		if (*s < '0' || *s > '9')
+			return false;
+	}
+	return true;
 }
 
 int main(int argc, char *argv[])
@@ -131,16 +142,23 @@ int main(int argc, char *argv[])
 			bStoreLog = true;
 			break;
 
-		case 'r': // remote control over TCP
+		case 'r': // remote control over TCP; "-r 5025" as well as "-r5025"
+		{
 			remoteArgs.tcp = true;
-			if (optarg != NULL){
-				remoteArgs.port = atoi(optarg);
-				if (remoteArgs.port < 1 || remoteArgs.port > 65535){
-					printf("Invalid remote port: %s\n", optarg);
+			const char *port = optarg;
+			if (port == NULL && optind < argcFinal && is_number(argvFinal[optind]))
+				port = argvFinal[optind++];
+			if (port != NULL){
+				char *end = NULL;
+				long v = strtol(port, &end, 10);
+				if (*port == '\0' || *end != '\0' || v < 1 || v > 65535){
+					printf("Invalid remote port: %s\n", port);
 					return 1;
 				}
+				remoteArgs.port = (int)v;
 			}
 			break;
+		}
 
 		case 1001: // remote control over a local socket
 			remoteArgs.local = true;

@@ -336,60 +336,13 @@ void DecoderOptionsDlg::on_region_set(int index)
 }
 
 void DecoderOptionsDlg::update_decode_range()
-{ 
-    const uint64_t last_samples = AppControl::Instance()->GetSession()->cur_samplelimits() - 1;
+{
     const int index1 = _start_comboBox->currentIndex();
     const int index2 = _end_comboBox->currentIndex();
-    uint64_t decode_start, decode_end;
 
-    auto view = _trace->get_view();
-
-    if (index1 == 0) {
-        decode_start = 0;
-        _cursor1 = 0;
-
-    } else {
-        _cursor1 = _start_comboBox->itemData(index1).toULongLong();
-        int cusrsor_index = view->get_cursor_index_by_key(_cursor1);
-        if (cusrsor_index != -1){
-            decode_start = view->get_cursor_samples(cusrsor_index);
-        }
-        else{
-            decode_start = 0;
-            _cursor1 = 0;
-        }        
-    }
-
-    if (index2 == 0) {
-        decode_end = last_samples;
-        _cursor2 = 0;
-
-    } else {
-        _cursor2 = _end_comboBox->itemData(index2).toULongLong();
-        int cusrsor_index = view->get_cursor_index_by_key(_cursor2);
-        if (cusrsor_index != -1){
-            decode_end = view->get_cursor_samples(cusrsor_index);
-        }
-        else{
-            decode_end = last_samples;
-            _cursor2 = 0;
-        }       
-    }
-
-    if (decode_start > last_samples)
-        decode_start = 0;
-    if (decode_end > last_samples)
-        decode_end = last_samples;
-
-    if (decode_start > decode_end) {
-        uint64_t tmp = decode_start;
-        decode_start = decode_end;
-        decode_end = tmp;
-    }
-  
-    for(auto dec : _trace->decoder()->stack()) {
-        dec->set_decode_region(decode_start, decode_end);
-    }
+    _cursor1 = index1 == 0 ? 0 : _start_comboBox->itemData(index1).toULongLong();
+    _cursor2 = index2 == 0 ? 0 : _end_comboBox->itemData(index2).toULongLong();
+    _trace->stage_decode_range(_cursor1, _cursor2);
 }
  
 

@@ -762,9 +762,8 @@ QRectF DecodeTrace::get_rect(DecodeSetRegions type, int y, int right)
         return QRectF(0, 0, 0, 0);
 }
 
-void DecodeTrace::set_decode_cursors(uint64_t cursor1, uint64_t cursor2)
+void DecodeTrace::stage_decode_range(uint64_t &cursor1, uint64_t &cursor2)
 {
-    // As DecoderOptionsDlg::update_decode_range().
     const uint64_t last_samples = _session->cur_samplelimits() - 1;
     uint64_t decode_start = 0;
     uint64_t decode_end = last_samples;
@@ -799,22 +798,34 @@ void DecodeTrace::set_decode_cursors(uint64_t cursor1, uint64_t cursor2)
     for(auto dec : _decoder_stack->stack()) {
         dec->set_decode_region(decode_start, decode_end);
     }
+}
 
+void DecodeTrace::set_decode_cursors(uint64_t cursor1, uint64_t cursor2)
+{
+    stage_decode_range(cursor1, cursor2);
     _decode_cursor1 = cursor1;
     _decode_cursor2 = cursor2;
 }
 
-bool DecodeTrace::commit_settings(QString &error)
+bool DecodeTrace::commit_stack()
 {
-    // As create_popup() after the dialog's OK.
+    bool changed = false;
+
     for(auto dec : _decoder_stack->stack())
     {
         if (dec->commit() || _decoder_stack->options_changed()) {
             _decoder_stack->set_options_changed(true);
             _decode_start = dec->decode_start();
             _decode_end = dec->decode_end();
+            changed = true;
         }
     }
+    return changed;
+}
+
+bool DecodeTrace::commit_settings(QString &error)
+{
+    commit_stack();
 
     if (_decoder_stack->check_required_probes() == false){
         error = "one or more required channels are not assigned";
@@ -872,16 +883,9 @@ bool DecodeTrace::create_popup(bool isnew)
         if (QDialog::Accepted == dlg_ret)
         {
             dlg.apply_setting();
-            
-            for(auto dec : _decoder_stack->stack())
-            {
-                if (dec->commit() || _decoder_stack->options_changed()) {
-                    _decoder_stack->set_options_changed(true);
-                    _decode_start = dec->decode_start();
-                    _decode_end = dec->decode_end();
-                    ret = true;
-                }
-            }
+
+            if (commit_stack())
+                ret = true;
 
             dlg.get_cursor_range(_decode_cursor1, _decode_cursor2);
 

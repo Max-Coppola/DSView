@@ -314,7 +314,7 @@ void register_measure_commands(CommandRegistry &r)
     r.add(":MEASure:HISTogram", CMD_DSO, NULL, [](CommandContext &ctx){
         ctx.require(1, 1);
         view::DsoSignal *s = measure_source(ctx, 0);
-        view::DsoHistogram h = view::dso_histogram(s, session_samplerate(ctx));
+        view::DsoHistogramData h = view::dso_histogram(s, session_samplerate(ctx));
         if (!h.valid)
             throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
 

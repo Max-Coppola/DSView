@@ -75,8 +75,7 @@ public:
     QJsonValue setting(const QString &key);
     void set_setting(const QString &key, const QJsonValue &value);
 
-    // set_session() without any message box: an advanced trigger the
-    // device can't do falls back to simple.
+    // set_session() with the prompts off (see set_prompts_enabled()).
     void set_session_quietly(QJsonObject ses);
     bool is_advanced();
     int position_max();

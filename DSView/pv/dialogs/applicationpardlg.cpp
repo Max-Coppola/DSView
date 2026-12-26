@@ -121,9 +121,9 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
 
     // Two columns: the logic analyzer group on the left, the rest on the
     // right, so the dialog fits on small screens.
-    QVBoxLayout *lay = new QVBoxLayout();
-    lay->setContentsMargins(0,0,0,0);
-    lay->setSpacing(8);
+    QVBoxLayout *leftLay = new QVBoxLayout();
+    leftLay->setContentsMargins(0,0,0,0);
+    leftLay->setSpacing(8);
     QVBoxLayout *rightLay = new QVBoxLayout();
     rightLay->setContentsMargins(0,0,0,0);
     rightLay->setSpacing(8);
@@ -345,7 +345,7 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
         + logicLay->contentsMargins().left()
         + logicLay->contentsMargins().right()
         + 1 );
-    lay->addWidget(logicGroup);
+    leftLay->addWidget(logicGroup);
 
     //Scope group
     QGroupBox *dsoGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_DSO), "Scope"));
@@ -418,12 +418,12 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     remoteLay->addWidget(spinBox_remoteMaxBlock, 5, 1, Qt::AlignRight);
     rightLay->addWidget(remoteGroup);
 
-    lay->addStretch(1);
+    leftLay->addStretch(1);
     rightLay->addStretch(1);
     QHBoxLayout *columns = new QHBoxLayout();
     columns->setContentsMargins(0,10,0,20);
     columns->setSpacing(8);
-    columns->addLayout(lay);
+    columns->addLayout(leftLay);
     columns->addLayout(rightLay);
     dlg.layout()->addLayout(columns);
     dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);

@@ -194,11 +194,6 @@ public:
      */
     void set_trace_height_factor(double factor);
 
-	/**
-	 * Sets the scale and offset.
-	 * @param scale The new view scale in seconds per pixel.
-	 * @param offset The view time offset in seconds.
-	 */
     inline DevMode* dev_mode(){
         return _devmode;
     }
@@ -208,6 +203,11 @@ public:
         return _cali;
     }
 
+	/**
+	 * Sets the scale and offset.
+	 * @param scale The new view scale in seconds per pixel.
+	 * @param offset The view time offset in seconds.
+	 */
     void set_scale_offset(double scale, int64_t offset);
     void set_preScale_preOffset();
 

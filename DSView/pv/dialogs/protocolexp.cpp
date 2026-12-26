@@ -29,12 +29,10 @@
 #include <QProgressDialog>
 #include <QFuture>
 #include <QtConcurrent/QtConcurrent>
-#include <algorithm>
 
 #include "../sigsession.h"
 #include "../data/decoderstack.h"
 #include "../data/decode/row.h"
-#include "../data/decode/annotation.h"
 #include "../data/decode/annotationtable.h"
 #include "../view/decodetrace.h"
 #include "../data/decodermodel.h"

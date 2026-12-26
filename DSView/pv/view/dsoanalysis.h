@@ -32,7 +32,7 @@ namespace view {
 
 class DsoSignal;
 
-struct DsoHistogram
+struct DsoHistogramData
 {
     static const int Bins = 128;
 
@@ -70,7 +70,7 @@ struct DsoChannelCompare
 };
 
 // session_samplerate is used when the snapshot has no rate of its own.
-DsoHistogram dso_histogram(DsoSignal *sig, double session_samplerate);
+DsoHistogramData dso_histogram(DsoSignal *sig, double session_samplerate);
 DsoChannelCompare dso_compare(DsoSignal *a, DsoSignal *b, double session_samplerate);
 
 } // namespace view

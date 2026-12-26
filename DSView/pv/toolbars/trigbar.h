@@ -61,10 +61,9 @@ public:
 
     // The dock and split buttons without a click, for the remote interface.
     // A dock the current mode has no button for is not available.
-    bool dock_available(int dock);
-    bool dock_shown(int dock);
-    void set_dock_shown(int dock, bool show);
-    bool dso_split_available();
+    bool dock_available(DockKind dock);
+    bool dock_shown(DockKind dock);
+    void set_dock_shown(DockKind dock, bool show);
     void set_dso_split(bool split);
 
 private:
@@ -72,7 +71,7 @@ private:
     void reStyle();
     DockOptions* getDockOptions();
     void update_checked_status();
-    bool* dock_flag(int dock);
+    bool* dock_flag(DockKind dock);
 
      //IUiWindow
     void UpdateLanguage() override;

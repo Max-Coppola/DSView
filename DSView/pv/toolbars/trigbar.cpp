@@ -258,7 +258,7 @@ void TrigBar::dso_split_clicked()
     }
 }
 
-bool* TrigBar::dock_flag(int dock)
+bool* TrigBar::dock_flag(DockKind dock)
 {
     DockOptions *opt = getDockOptions();
 
@@ -272,7 +272,7 @@ bool* TrigBar::dock_flag(int dock)
     return NULL;
 }
 
-bool TrigBar::dock_available(int dock)
+bool TrigBar::dock_available(DockKind dock)
 {
     switch (dock)
     {
@@ -284,13 +284,13 @@ bool TrigBar::dock_available(int dock)
     return false;
 }
 
-bool TrigBar::dock_shown(int dock)
+bool TrigBar::dock_shown(DockKind dock)
 {
     bool *flag = dock_flag(dock);
     return flag != NULL && *flag;
 }
 
-void TrigBar::set_dock_shown(int dock, bool show)
+void TrigBar::set_dock_shown(DockKind dock, bool show)
 {
     bool *flag = dock_flag(dock);
     if (flag == NULL || *flag == show)
@@ -308,11 +308,6 @@ void TrigBar::set_dock_shown(int dock, bool show)
 
     AppConfig::Instance().SaveFrame();
     update_checked_status();
-}
-
-bool TrigBar::dso_split_available()
-{
-    return _dso_split_action->isVisible();
 }
 
 void TrigBar::set_dso_split(bool split)

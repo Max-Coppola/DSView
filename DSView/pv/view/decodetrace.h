@@ -144,10 +144,14 @@ public:
 
 	bool create_popup(bool isnew);
 
-    // The options dialog without the dialog, for the remote interface.
-    // set_decode_cursors() picks the start and end cursors by key (0 for
-    // the start or end of the data) and stages the range; commit_settings()
-    // is the dialog's OK. It fails when a required channel is unassigned.
+    // Stages the decode range between two cursors, by key (0 for the start
+    // or end of the data), as the options dialog's range boxes do. A cursor
+    // that no longer exists is reset to 0.
+    void stage_decode_range(uint64_t &cursor1, uint64_t &cursor2);
+
+    // The options dialog without the dialog, for the remote interface:
+    // set_decode_cursors() also keeps the cursors, commit_settings() is the
+    // dialog's OK. It fails when a required channel is unassigned.
     void set_decode_cursors(uint64_t cursor1, uint64_t cursor2);
     bool commit_settings(QString &error);
 
@@ -158,6 +162,10 @@ public:
     inline uint64_t decode_cursor2(){
         return _decode_cursor2;
     }
+
+private:
+    // Applies the staged settings of the stack; true if anything changed.
+    bool commit_stack();
 
 protected:
     void paint_type_options(QPainter &p, int right, const QPoint pt, QColor fore);

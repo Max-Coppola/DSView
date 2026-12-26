@@ -22,15 +22,12 @@
 #include "chanmeasure.h"
 
 #include <math.h>
-#include <algorithm>
-#include <vector>
 
 #include <QFormLayout>
 #include <QHBoxLayout>
 
 #include "../sigsession.h"
 #include "../view/dsosignal.h"
-#include "../data/dsosnapshot.h"
 #include "../view/dsoanalysis.h"
 #include "../ui/langresource.h"
 

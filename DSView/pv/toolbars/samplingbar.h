@@ -183,8 +183,8 @@ namespace pv
             void apply_sample_count(double &hori_res);
 
             // The part of the Options dialog's OK that follows the changes.
-            // True when it handed over to DSO auto calibration.
-            bool device_options_applied(bool allow_zero_adj);
+            // Returns true if it started DSO auto calibration.
+            bool finish_device_options(bool allow_zero_adj);
 
         private slots:
             void on_collect_mode();

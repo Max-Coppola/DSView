@@ -81,9 +81,7 @@ StoreSession::StoreSession(SigSession *session) :
     _is_busy = false;
     _sink = NULL;
     _sink_limit = 0;
-    _sink_written = 0;
     _too_large = false;
-    _origin_flag = -1;
 }
 
 StoreSession::~StoreSession()
@@ -888,8 +886,6 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         //set export all data flag
     AppConfig &app = AppConfig::Instance();
     int origin_flag = app.appOptions.originalData ? 1 : 0;
-    if (_origin_flag >= 0)
-        origin_flag = _origin_flag;
 
     data::LogicSnapshot *logic_snapshot = NULL;
     data::AnalogSnapshot *analog_snapshot = NULL;
@@ -958,14 +954,14 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         dev = &file;
     QTextStream out(dev);
     encoding::set_utf8(out);
-    _sink_written = 0;
+    uint64_t written = 0;
     _too_large = false;
 
     // Counts what the module produced, and stops the export once a size-capped
     // sink (a socket transfer) would grow past its limit.
     auto count_out = [&](GString *str){
-        _sink_written += str->len;
-        if (_sink_limit > 0 && _sink_written > _sink_limit){
+        written += str->len;
+        if (_sink_limit > 0 && written > _sink_limit){
             _too_large = true;
             _canceled = true;
         }

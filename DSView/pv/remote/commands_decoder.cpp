@@ -253,8 +253,12 @@ void register_decoder_commands(CommandRegistry &r)
     r.add(":DECoder:ADD", edit, [](CommandContext &ctx){
         ctx.require(1, 1);
         dock::ProtocolDock *dock = ctx.app().protocol_dock;
+        QString id = ctx.string(0);
+        if (!dock->protocol_catalog().contains(id))
+            throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "no decoder " + id + "; see :DECoder:CATalog?");
+
         QString error;
-        if (!dock->add_protocol(ctx.string(0), error))
+        if (!dock->add_protocol(id, error))
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, error);
 
         // The whole capture, as the options dialog starts out.

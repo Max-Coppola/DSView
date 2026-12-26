@@ -806,15 +806,20 @@ namespace pv
         return ret;
     }
 
-    QByteArray MainWindow::profile_json()
+    void MainWindow::prepare_profile()
     {
-        QJsonObject sessionVar;
         _session->broadcast_msg(DSV_MSG_STORE_CONF_PREV);
 
         // The toolbar holds the rate and length until a capture commits
         // them; STORE_CONF_PREV only does that for hardware.
         if (!_session->have_view_data() && !_device_agent->is_file())
             _sampling_bar->commit_settings();
+    }
+
+    QByteArray MainWindow::profile_json()
+    {
+        QJsonObject sessionVar;
+        prepare_profile();
 
         if (!gen_config_json(sessionVar))
             return QByteArray();
@@ -886,7 +891,7 @@ namespace pv
 
     bool MainWindow::store_profile_file(const QString &file, QString &error)
     {
-        _session->broadcast_msg(DSV_MSG_STORE_CONF_PREV);
+        prepare_profile();
 
         if (!save_config_to_file(file)){
             error = "can't write " + file;

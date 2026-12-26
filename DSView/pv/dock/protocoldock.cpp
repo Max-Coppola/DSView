@@ -321,7 +321,7 @@ bool ProtocolDock::resolve_protocol(const QString &id, QString &base_id,
 {
     int dex = this->get_protocol_index_by_id(id);
     if (dex < 0){
-        error = "no decoder " + id + "; see :DECoder:CATalog?";
+        error = "no decoder " + id;
         return false;
     }
 
@@ -971,21 +971,12 @@ void ProtocolDock::OnProtocolDelete(void *handle){
         return;
     } 
 
-    for (auto it = _protocol_lay_items.begin(); it != _protocol_lay_items.end(); it++)
-    {
-        if ((*it) == handle)
-        {
-            auto lay = (*it); 
-            void *key_handel = lay->get_protocol_key_handel();
-            _protocol_lay_items.erase(it);
-            DESTROY_QT_LATER(lay);
-            _session->remove_decoder_by_key_handel(key_handel);     
-            protocol_updated();
+    for (int i = 0; i < protocol_count(); i++){
+        if (_protocol_lay_items[i] == handle){
+            remove_protocol(i);
             break;
-        } 
+        }
     }
-
-    adjustPannelSize();
 }
 
 void ProtocolDock::OnProtocolFormatChanged(QString format, void *handle){

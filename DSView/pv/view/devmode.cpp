@@ -205,12 +205,7 @@ bool DevMode::switch_mode(int mode)
         return true;
     }
 
-    bool found = false;
-    for (auto i = _mode_list.begin(); i != _mode_list.end(); i++){
-        if ((*i).second->mode == mode)
-            found = true;
-    }
-    if (!found)
+    if (!has_mode(mode))
         return false;
 
     QString iconPath = GetIconPath();

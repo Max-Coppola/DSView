@@ -273,14 +273,14 @@ namespace pv
 
             if (ret == QDialog::Accepted)
             {
-                if (device_options_applied(true))
+                if (finish_device_options(true))
                     return; // DSO auto calibration took over
             }
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
         }
 
-        bool SamplingBar::device_options_applied(bool allow_zero_adj)
+        bool SamplingBar::finish_device_options(bool allow_zero_adj)
         {
             if (_session->have_view_data() == false)
                 this->commit_settings();
@@ -335,7 +335,7 @@ namespace pv
 
             bool ok = change(error);
             if (ok)
-                device_options_applied(false);
+                finish_device_options(false);
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
             return ok;
@@ -900,10 +900,9 @@ namespace pv
                                                       SR_CONF_LIMIT_SAMPLES,
                                                       sample_count);
 
-                        bool rle_mode = _sample_count.currentText().contains(RLEString);
                         _device_agent->set_config_bool(
                                                   SR_CONF_RLE,
-                                                  rle_mode);
+                                                  selected_duration_uses_rle());
                     }
                 }
             }

@@ -115,12 +115,6 @@ public:
         _sink_limit = max_bytes;
     }
 
-    // Overrides appOptions.originalData for one export: 1 keeps repeated
-    // CSV rows, 0 drops them, -1 uses the application option.
-    inline void SetOriginalData(int flag){
-        _origin_flag = flag;
-    }
-
     inline bool IsTooLarge(){
         return _too_large;
     }
@@ -154,9 +148,7 @@ private:
     volatile bool   _is_busy;
     QIODevice       *_sink;
     uint64_t        _sink_limit;
-    uint64_t        _sink_written;
     volatile bool   _too_large;
-    int             _origin_flag;
 };
 
 } // pv

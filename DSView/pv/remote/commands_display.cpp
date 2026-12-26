@@ -379,8 +379,8 @@ void register_display_commands(CommandRegistry &r)
 
     struct DockCommand
     {
-        const char  *pattern;
-        int         dock;
+        const char                  *pattern;
+        toolbars::TrigBar::DockKind dock;
     };
     static const DockCommand docks[] = {
         {":DISPlay:DOCK:TRIGger", toolbars::TrigBar::DOCK_TRIGGER},
@@ -393,7 +393,7 @@ void register_display_commands(CommandRegistry &r)
     // set of open docks.
     for (const DockCommand &d : docks)
     {
-        const int dock = d.dock;
+        const toolbars::TrigBar::DockKind dock = d.dock;
 
         r.add(d.pattern, CMD_NEED_DEVICE, [dock](CommandContext &ctx){
             ctx.require(1, 1);
