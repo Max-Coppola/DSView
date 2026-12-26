@@ -20,7 +20,6 @@
 #include "rawdata.h"
 
 #include <string.h>
-#include <QMetaObject>
 #include <libsigrok.h>
 
 #include "../data/logicsnapshot.h"
@@ -30,19 +29,7 @@
 namespace pv {
 namespace remote {
 
-RawDataJob::RawDataJob(const RawRequest &req, QObject *parent) :
-    QObject(parent)
-{
-    _req = req;
-}
-
-RawDataJob::~RawDataJob()
-{
-    if (_thread.joinable())
-        _thread.join();
-}
-
-uint64_t RawDataJob::payload_size(const RawRequest &req)
+uint64_t raw_payload_size(const RawRequest &req)
 {
     uint64_t n = req.stop - req.start;
     uint64_t per_channel = n;
@@ -53,32 +40,6 @@ uint64_t RawDataJob::payload_size(const RawRequest &req)
         per_channel = n * req.snapshot->get_unit_bytes();
 
     return per_channel * req.channels.size();
-}
-
-void RawDataJob::start()
-{
-    _thread = std::thread(&RawDataJob::run, this);
-}
-
-void RawDataJob::run()
-{
-    _result.fill(0, (int)payload_size(_req));
-
-    if (_req.mode == LOGIC)
-        build_logic();
-    else if (_req.mode == DSO)
-        build_dso();
-    else
-        build_analog();
-
-    QMetaObject::invokeMethod(this, "on_thread_done", Qt::QueuedConnection);
-}
-
-void RawDataJob::on_thread_done()
-{
-    if (_thread.joinable())
-        _thread.join();
-    finished();
 }
 
 // Copies nbits bits, LSB first, from src (starting at bit sbit) to dst
@@ -121,68 +82,79 @@ static void copy_bits(uint8_t *dst, uint64_t dbit, const uint8_t *src, uint64_t 
     }
 }
 
-void RawDataJob::build_logic()
+static void build_logic(const RawRequest &req, uint8_t *out)
 {
-    data::LogicSnapshot *snap = static_cast<data::LogicSnapshot*>(_req.snapshot);
-    const uint64_t n = _req.stop - _req.start;
+    data::LogicSnapshot *snap = static_cast<data::LogicSnapshot*>(req.snapshot);
+    const uint64_t n = req.stop - req.start;
     const uint64_t bytes = (n + 7) / 8;
     const int blk_num = snap->get_block_num();
-    uint8_t *out = (uint8_t*)_result.data();
 
-    for (size_t c = 0; c < _req.channels.size(); c++)
+    for (size_t c = 0; c < req.channels.size(); c++)
     {
         uint8_t *dst = out + c * bytes;
         uint64_t pos = 0;
 
-        for (int blk = 0; blk < blk_num && pos < _req.stop; blk++)
+        for (int blk = 0; blk < blk_num && pos < req.stop; blk++)
         {
             uint64_t samples = snap->get_block_size(blk) * 8;
-            uint64_t a = qMax(_req.start, pos);
-            uint64_t b = qMin(_req.stop, pos + samples);
+            uint64_t a = qMax(req.start, pos);
+            uint64_t b = qMin(req.stop, pos + samples);
 
             if (a < b){
                 bool constant = false;
-                const uint8_t *buf = snap->get_block_buf(blk, _req.channels[c], constant);
-                copy_bits(dst, a - _req.start, buf, a - pos, b - a, constant);
+                const uint8_t *buf = snap->get_block_buf(blk, req.channels[c], constant);
+                copy_bits(dst, a - req.start, buf, a - pos, b - a, constant);
             }
             pos += samples;
         }
     }
 }
 
-void RawDataJob::build_dso()
+static void build_dso(const RawRequest &req, uint8_t *out)
 {
-    data::DsoSnapshot *snap = static_cast<data::DsoSnapshot*>(_req.snapshot);
-    const uint64_t n = _req.stop - _req.start;
-    uint8_t *out = (uint8_t*)_result.data();
+    data::DsoSnapshot *snap = static_cast<data::DsoSnapshot*>(req.snapshot);
+    const uint64_t n = req.stop - req.start;
 
-    for (size_t c = 0; c < _req.channels.size(); c++){
-        const uint8_t *src = snap->get_samples(_req.start, _req.stop - 1, _req.channels[c]);
+    for (size_t c = 0; c < req.channels.size(); c++){
+        const uint8_t *src = snap->get_samples(req.start, req.stop - 1, req.channels[c]);
         memcpy(out + c * n, src, n);
     }
 }
 
-void RawDataJob::build_analog()
+static void build_analog(const RawRequest &req, uint8_t *out)
 {
-    data::AnalogSnapshot *snap = static_cast<data::AnalogSnapshot*>(_req.snapshot);
-    const uint64_t n = _req.stop - _req.start;
+    data::AnalogSnapshot *snap = static_cast<data::AnalogSnapshot*>(req.snapshot);
+    const uint64_t n = req.stop - req.start;
     const uint64_t count = snap->get_sample_count();
     const uint64_t ring_start = snap->get_ring_start();
     const int unit = snap->get_unit_bytes();
     const int ch_num = snap->get_channel_num();
     const uint8_t *data = (const uint8_t*)snap->get_data();
-    uint8_t *out = (uint8_t*)_result.data();
 
-    for (size_t c = 0; c < _req.channels.size(); c++)
+    for (size_t c = 0; c < req.channels.size(); c++)
     {
-        int order = snap->get_ch_order(_req.channels[c]);
+        int order = snap->get_ch_order(req.channels[c]);
         uint8_t *dst = out + c * n * unit;
 
         for (uint64_t i = 0; i < n; i++){
-            uint64_t ring = (ring_start + _req.start + i) % count;
+            uint64_t ring = (ring_start + req.start + i) % count;
             memcpy(dst + i * unit, data + (ring * ch_num + order) * unit, unit);
         }
     }
+}
+
+QByteArray raw_payload(const RawRequest &req)
+{
+    QByteArray result(raw_payload_size(req), 0);
+    uint8_t *out = (uint8_t*)result.data();
+
+    if (req.mode == LOGIC)
+        build_logic(req, out);
+    else if (req.mode == DSO)
+        build_dso(req, out);
+    else
+        build_analog(req, out);
+    return result;
 }
 
 } // namespace remote

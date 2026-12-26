@@ -20,7 +20,10 @@
 #ifndef DSVIEW_PV_REMOTE_REMOTECONTROLLER_H
 #define DSVIEW_PV_REMOTE_REMOTECONTROLLER_H
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <thread>
 #include <vector>
 #include <QObject>
 #include <QPointer>
@@ -42,13 +45,13 @@ class RemoteConnection;
 
 struct RemoteOptions
 {
-    bool        tcp_enable;
-    quint16     tcp_port;
-    bool        bind_any;
+    bool        tcp_enable = false;
+    quint16     tcp_port = 5025;
+    bool        bind_any = false;
     QString     bind_address;   // overrides bind_any when set
-    bool        local_enable;
+    bool        local_enable = false;
     QString     local_name;     // empty = RemoteServer::default_local_name()
-    quint64     max_block_bytes;
+    quint64     max_block_bytes = 0;
 };
 
 struct ExecResult
@@ -106,9 +109,14 @@ public:
     // As end_operations(), once the decoders have finished with the data.
     void end_after_decoding(const QString &kind);
 
-    // Disables the toolbars while a remote job reads the capture, so the
-    // user cannot start a new capture underneath it. Nests.
+    // Marks the capture (and its decoders) as in use by a remote job, as the
+    // GUI's progress dialogs do: the GUI is disabled and commands that could
+    // change the capture are refused, from every connection. Nests.
     void block_gui(bool block);
+
+    // Runs work on a worker thread under block_gui(), then done on the GUI
+    // thread. Running jobs are waited for when the controller is deleted.
+    void run_job(std::function<void()> work, std::function<void()> done);
 
     // :SYSTem:RWLock / :SYSTem:LOCal
     void set_rw_lock(RemoteConnection *owner, bool lock);
@@ -148,6 +156,8 @@ private:
     std::vector<RemoteConnection*> _connections;
     std::vector<Operation>  _operations;
     int                     _next_op_id;
+    std::map<int, std::thread> _jobs;
+    int                     _next_job_id;
     int                     _gui_block;
     RemoteConnection        *_rw_lock_owner;
     QString                 _listen_summary;

@@ -1263,14 +1263,8 @@ namespace pv
             return ((uint64_t)ceil(duration / SR_SEC(1) * rate) + SAMPLES_ALIGN) & ~SAMPLES_ALIGN;
         }
 
-        bool SamplingBar::select_device(ds_device_handle handle, bool force, QString *error)
+        bool SamplingBar::select_device(ds_device_handle handle, QString *error)
         {
-            if (!force && _session->have_hardware_data() && _session->is_first_store_confirm()){
-                if (error != NULL)
-                    *error = "the captured data is not saved";
-                return false;
-            }
-
             _session->stop_capture();
             _session->session_save();
 

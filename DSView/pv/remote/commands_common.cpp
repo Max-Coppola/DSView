@@ -24,16 +24,13 @@
 #include "remoteconnection.h"
 
 #include "DSView/config.h"
-#include "../sigsession.h"
 #include "../deviceagent.h"
 
 namespace pv {
 namespace remote {
 
-void register_common_commands(CommandRegistry &r, RemoteController *ctl)
+void register_common_commands(CommandRegistry &r)
 {
-    (void)ctl;
-
     r.add("*IDN", 0, NULL, [](CommandContext &ctx){
         QString model = "NONE";
         if (ctx.app().device->have_instance())
@@ -79,6 +76,7 @@ void register_common_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(0, 0);
         ctx.connection()->arm_opc();
     }, [](CommandContext &ctx){
+        ctx.require(0, 0);
         ctx.connection()->wait_operations(ctx.defer(), true);
     });
 

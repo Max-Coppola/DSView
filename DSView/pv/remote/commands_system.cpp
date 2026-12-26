@@ -22,8 +22,6 @@
 
 #include "commands.h"
 #include "remotecontroller.h"
-#include "remoteconnection.h"
-#include "threadjob.h"
 
 #include <chrono>
 #include <memory>
@@ -76,40 +74,29 @@ static std::vector<DeviceEntry> device_list(AppHandles &app, int &active)
     return list;
 }
 
-static QString checked_path(CommandContext &ctx, int param, const QString &suffix, bool must_exist)
+// The device selector and File > Open ask before they drop a capture that
+// is not saved; a remote command needs ,FORCe (parameter param) instead.
+static void require_saved(CommandContext &ctx, int param)
 {
-    QString path = resolve_path(ctx, ctx.string(param));
-    QFileInfo info(path);
-
-    if (!suffix.isEmpty() && info.suffix().compare(suffix, Qt::CaseInsensitive) != 0 && !must_exist)
-        path += "." + suffix;
-
-    if (must_exist && !QFileInfo(path).isFile())
-        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, path);
-    if (!must_exist && !QFileInfo(QFileInfo(path).absolutePath()).isDir())
-        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, "no such directory: " + QFileInfo(path).absolutePath());
-    return path;
-}
-
-static sr_channel* find_probe(DeviceAgent *dev, int index)
-{
-    for (const GSList *l = dev->get_channels(); l; l = l->next){
-        sr_channel *probe = (sr_channel*)l->data;
-        if (probe->index == index)
-            return probe;
+    if (ctx.has(param)){
+        ctx.choice(param, {"FORCe"});
+        return;
     }
-    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, QString("no channel %1").arg(index));
+    SigSession *session = ctx.app().session;
+    if (session->have_hardware_data() && session->is_first_store_confirm())
+        throw ScpiException(SCPI_SETTINGS_CONFLICT, "the captured data is not saved; add ,FORCE to discard it");
 }
 
 //------------------------------------------------------------ calibration
 
 // DSO auto calibration without the waiting dialog: the same polling as
-// WaitingDialog::changeText(), and "Save" once the device is done.
+// WaitingDialog::changeText(), and "Save" once the device is done. Like the
+// dialog, it keeps the GUI from changing anything meanwhile.
 class AutoCalibration
 {
 public:
-    static const int PollMs = 300;
-    static const int PollsPerCheck = 7;     // WaitingDialog::WPOINTS_NUM + 1
+    // WaitingDialog checks the device on every 7th tick of its 300 ms timer.
+    static const int PollMs = 2100;
 
     static AutoCalibration *running;
 
@@ -117,12 +104,13 @@ public:
     {
         _ctl = ctx.controller();
         _app = ctx.app();
-        _ticks = 0;
+        _device = _app.device->handle();
         _finishing = false;
 
         _app.device->set_config_bool(SR_CONF_ZERO, true);
         _index_back = _app.sampling_bar->begin_zero_adj();
         _op = _ctl->begin_operation(ctx.connection(), "calibration");
+        _ctl->block_gui(true);
 
         _timer = new QTimer(_ctl);
         _timer->setInterval(PollMs);
@@ -139,7 +127,7 @@ public:
         _timer->stop();
 
         DeviceAgent *dev = _app.device;
-        run_in_thread(_ctl, [dev, save](){
+        _ctl->run_job([dev, save](){
             if (save){
                 dev->set_config_bool(SR_CONF_ZERO_SET, true);
             }
@@ -149,21 +137,22 @@ public:
             }
         }, [this, save](){
             _app.sampling_bar->end_zero_adj(_index_back, !save);
-            _ctl->end_operation(_op);
-            _timer->deleteLater();
-            running = NULL;
-            delete this;
+            end(SCPI_NO_ERROR, QString());
         });
     }
 
 private:
     void poll()
     {
-        if (++_ticks < PollsPerCheck)
-            return;
-        _ticks = 0;
-
         DeviceAgent *dev = _app.device;
+
+        // Unplugged, or another device selected: nothing to save to.
+        if (!dev->have_instance() || dev->handle() != _device){
+            _timer->stop();
+            end(SCPI_HARDWARE_MISSING, "the device went away");
+            return;
+        }
+
         bool comb_comp_en = false;
         bool zero_fgain = false;
 
@@ -185,12 +174,21 @@ private:
             finish(true);
     }
 
+    void end(int code, const QString &detail)
+    {
+        _ctl->block_gui(false);
+        _ctl->end_operation(_op, code, detail);
+        _timer->deleteLater();
+        running = NULL;
+        delete this;
+    }
+
     RemoteController    *_ctl;
     AppHandles          _app;
+    ds_device_handle    _device;
     QTimer              *_timer;
     int                 _index_back;
     int                 _op;
-    int                 _ticks;
     bool                _finishing;
 };
 
@@ -205,7 +203,7 @@ static void calibration_store(CommandContext &ctx, int key)
     view::View *view = ctx.app().view;
     int op = ctl->begin_operation(ctx.connection(), "calibration");
 
-    run_in_thread(ctl, [dev, key](){
+    ctl->run_job([dev, key](){
         dev->set_config_bool(key, true);
     }, [ctl, op, view](){
         if (view->calibration_dialog() != NULL)
@@ -214,16 +212,24 @@ static void calibration_store(CommandContext &ctx, int key)
     });
 }
 
-static void manual_value(CommandContext &ctx, int what)
+// The three controls of each channel in the manual calibration panel.
+enum ManualValue
+{
+    MANUAL_GAIN,
+    MANUAL_OFFSET,
+    MANUAL_COMPENSATION,
+};
+
+static void manual_value(CommandContext &ctx, ManualValue what)
 {
     AppHandles &app = ctx.app();
-    sr_channel *probe = find_probe(app.device, ctx.suffix(0));
+    sr_channel *probe = suffix_probe(ctx);
 
     if (!ctx.is_query())
     {
         ctx.require(1, 1);
 
-        if (what == 0){
+        if (what == MANUAL_GAIN){
             uint64_t def = 0;
             int range = 0;
             app.device->get_config_uint64(SR_CONF_PROBE_VGAIN_DEFAULT, def, probe, NULL);
@@ -231,7 +237,7 @@ static void manual_value(CommandContext &ctx, int what)
             qint64 v = ctx.integer(0, -range / 2, range / 2);
             app.device->set_config_uint64(SR_CONF_PROBE_VGAIN, def + v, probe, NULL);
         }
-        else if (what == 1){
+        else if (what == MANUAL_OFFSET){
             int margin = 0;
             app.device->get_config_uint16(SR_CONF_PROBE_PREOFF_MARGIN, margin, probe, NULL);
             app.device->set_config_uint16(SR_CONF_PROBE_PREOFF, (int)ctx.integer(0, 0, margin), probe, NULL);
@@ -248,13 +254,13 @@ static void manual_value(CommandContext &ctx, int what)
         return;
     }
 
-    if (what == 0){
+    if (what == MANUAL_GAIN){
         uint64_t gain = 0, def = 0;
         app.device->get_config_uint64(SR_CONF_PROBE_VGAIN, gain, probe, NULL);
         app.device->get_config_uint64(SR_CONF_PROBE_VGAIN_DEFAULT, def, probe, NULL);
         ctx.reply_int((qint64)gain - (qint64)def);
     }
-    else if (what == 1){
+    else if (what == MANUAL_OFFSET){
         int v = 0;
         app.device->get_config_uint16(SR_CONF_PROBE_PREOFF, v, probe, NULL);
         ctx.reply_int(v);
@@ -268,10 +274,8 @@ static void manual_value(CommandContext &ctx, int what)
 
 //------------------------------------------------------------ registration
 
-void register_system_commands(CommandRegistry &r, RemoteController *ctl)
+void register_system_commands(CommandRegistry &r)
 {
-    (void)ctl;
-
     r.add(":SYSTem:DEVice:LIST", 0, NULL, [](CommandContext &ctx){
         int active = -1;
         QStringList names;
@@ -287,15 +291,15 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
         int active = -1;
         std::vector<DeviceEntry> list = device_list(app, active);
         int index = (int)ctx.integer(0, 0, (qint64)list.size() - 1);
-        bool force = ctx.has(1) && ctx.choice(1, {"FORCe"}) == 0;
 
         require_idle(app);
         if (index == active)
             return;
+        require_saved(ctx, 1);
 
         QString error;
-        if (!app.sampling_bar->select_device(list[index].handle, force, &error))
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, error + (force ? "" : "; add ,FORCE to discard it"));
+        if (!app.sampling_bar->select_device(list[index].handle, &error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
     }, [](CommandContext &ctx){
         int active = -1;
         device_list(ctx.app(), active);
@@ -344,8 +348,6 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "this device has no " + mode_name(mode) + " mode");
         app.view->dev_mode()->switch_mode(mode);
     }, [](CommandContext &ctx){
-        if (!ctx.app().device->have_instance())
-            throw ScpiException(SCPI_HARDWARE_MISSING);
         ctx.reply(mode_name(ctx.app().device->get_work_mode()));
     }, "LOGic|DSO|ANALog");
 
@@ -392,7 +394,7 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":MMEMory:STORe:SETup", CMD_NEED_DEVICE | CMD_NOT_FILE, [](CommandContext &ctx){
         ctx.require(1, 1);
-        QString path = checked_path(ctx, 0, "dsc", false);
+        QString path = output_path(ctx, ctx.string(0), "dsc");
         QString error;
         if (!ctx.app().main->store_profile_file(path, error))
             throw ScpiException(SCPI_MASS_STORAGE_ERROR, error);
@@ -401,7 +403,7 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":MMEMory:LOAD:SETup", CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE, [](CommandContext &ctx){
         ctx.require(1, 1);
         require_idle(ctx.app());
-        QString path = checked_path(ctx, 0, "dsc", true);
+        QString path = input_path(ctx, ctx.string(0));
         QString error;
         if (!ctx.app().main->load_profile_file(path, error))
             throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
@@ -413,15 +415,18 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(1, 2);
         AppHandles &app = ctx.app();
         require_idle(app);
-        QString path = checked_path(ctx, 0, "dsl", true);
-        bool force = ctx.has(1) && ctx.choice(1, {"FORCe"}) == 0;
+        QString path = input_path(ctx, ctx.string(0));
+        require_saved(ctx, 1);
 
         QString error;
-        if (!app.main->open_data_file(path, force, error))
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, error + (force ? "" : "; add ,FORCE to discard it"));
+        if (!app.main->open_data_file(path, error))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
 
         // The data loads in a capture that starts 100 ms after the device
-        // switch; the operation ends once that has come and gone.
+        // switch, then the file's decoders run; the operation ends once
+        // both are done (or the capture did not start within 5 s).
+        static const int PollMs = 100;
+        static const int StartPolls = 50;
         RemoteController *ctl = ctx.controller();
         int op = ctl->begin_operation(ctx.connection(), "load");
         QTimer *timer = new QTimer(ctl);
@@ -433,14 +438,15 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
             ++*polls;
             if (session->is_working())
                 *started = true;
-            bool done = (*started && !session->is_working()) || (!*started && *polls > 50);
+            bool done = (*started && !session->is_working() && !session->is_decoding())
+                     || (!*started && *polls > StartPolls);
             if (done){
                 timer->stop();
                 timer->deleteLater();
                 ctl->end_operation(op);
             }
         });
-        timer->start(100);
+        timer->start(PollMs);
     }, NULL, "\"<file.dsl>\"[,FORCe]");
 
     //------------------------------------------------------------ GUI lock
@@ -483,7 +489,7 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
 
     // Aborts a running auto calibration, or answers "No" to a pending one
     // (the prompt the Start button shows).
-    r.add(":CALibration:AUTO:ABORt", cal, [](CommandContext &ctx){
+    r.add(":CALibration:AUTO:ABORt", cal | CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(0, 0);
         if (AutoCalibration::running != NULL)
             AutoCalibration::running->finish(false);
@@ -521,21 +527,21 @@ void register_system_commands(CommandRegistry &r, RemoteController *ctl)
     }, "ON|OFF");
 
     r.add(":CALibration:MANual:CHANnel#:GAIN", cal, [](CommandContext &ctx){
-        manual_value(ctx, 0);
+        manual_value(ctx, MANUAL_GAIN);
     }, [](CommandContext &ctx){
-        manual_value(ctx, 0);
+        manual_value(ctx, MANUAL_GAIN);
     }, "<offset from default gain>");
 
     r.add(":CALibration:MANual:CHANnel#:OFFSet", cal, [](CommandContext &ctx){
-        manual_value(ctx, 1);
+        manual_value(ctx, MANUAL_OFFSET);
     }, [](CommandContext &ctx){
-        manual_value(ctx, 1);
+        manual_value(ctx, MANUAL_OFFSET);
     }, "<value>");
 
     r.add(":CALibration:MANual:CHANnel#:COMPensation", cal, [](CommandContext &ctx){
-        manual_value(ctx, 2);
+        manual_value(ctx, MANUAL_COMPENSATION);
     }, [](CommandContext &ctx){
-        manual_value(ctx, 2);
+        manual_value(ctx, MANUAL_COMPENSATION);
     }, "<-127..127>");
 
     // The manual calibration panel's Save, Abort (reload) and Reset buttons.

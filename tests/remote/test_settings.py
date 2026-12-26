@@ -182,7 +182,7 @@ def test_channels(logic):
     logic.check(":CHAN3:ORDer %d" % position)
     assert logic.ask_int(":CHAN3:ORDer?") == position
 
-    logic.expect_error(":CHAN%d:LABel?" % count, -224)
+    logic.expect_error(":CHAN%d:LABel?" % count, -114)
     logic.expect_error(":CHAN3:SCALe?", -221)      # DSO and ANALOG only
 
 

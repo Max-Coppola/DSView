@@ -29,7 +29,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtEndian>
+#include <limits>
 #include <algorithm>
+#include <math.h>
 
 #include "../sigsession.h"
 #include "../deviceagent.h"
@@ -41,6 +43,7 @@
 #include "../data/mathstack.h"
 #include "../data/spectrumstack.h"
 #include "../data/dsosnapshot.h"
+#include "../dialogs/lissajousoptions.h"
 
 namespace pv {
 namespace remote {
@@ -80,11 +83,15 @@ static const QStringList math_ops = {
     "ABSolute", "SQUare", "SQRT", "LOWPass", "HIGHpass",
 };
 
-// Values set while the dialog could not apply them yet (no math trace
-// before both sources are picked).
+// The range of the dialog's filter width box.
+static const int MathWidthMax = 100000;
+
+// Values set while there is no math trace (there is none until both
+// sources are picked, nor after a device or mode change).
 static MathConfig pending_math = {false, -1, -1, data::MathStack::MATH_ADD, 10};
 
-// The math dialog's values: from the math trace, or what was set so far.
+// The math dialog's values: from the math trace, or what was set so far,
+// switched off.
 static MathConfig current_math(AppHandles &app)
 {
     MathConfig c;
@@ -99,6 +106,7 @@ static MathConfig current_math(AppHandles &app)
     }
     else{
         c = pending_math;
+        c.enable = false;
     }
     return c;
 }
@@ -177,13 +185,14 @@ static std::vector<int> fft_intervals(AppHandles &app, uint64_t length)
     return list;
 }
 
-// What was last applied while the FFT was off; the dialog itself only
-// reads values back from an enabled spectrum.
+// The values last applied. The dialog reads its values back from the
+// enabled spectrum; these keep what was set while the FFT is off.
 static FftConfig pending_fft;
 static bool have_pending_fft = false;
 
-// The FFT dialog's values: from the enabled spectrum, else what was set,
-// else its defaults.
+// The FFT dialog's values: from the enabled spectrum, else what was set
+// (switched off, and only what the current device allows), else its
+// defaults.
 static FftConfig current_fft(AppHandles &app)
 {
     FftConfig c;
@@ -199,8 +208,16 @@ static FftConfig current_fft(AppHandles &app)
     c.view_mode = (int)any_spectrum(app)->get_view_modes_support().size() - 1;
     c.dbv_range = any_spectrum(app)->get_dbv_ranges().front();
 
-    if (have_pending_fft && dso_by_index(app, pending_fft.channel) != NULL)
+    if (have_pending_fft && dso_by_index(app, pending_fft.channel) != NULL){
+        uint64_t length = c.length;
         c = pending_fft;
+        c.enable = false;
+        if (std::find(lengths.begin(), lengths.end(), c.length) == lengths.end())
+            c.length = length;
+        std::vector<int> intervals = fft_intervals(app, c.length);
+        if (std::find(intervals.begin(), intervals.end(), c.interval) == intervals.end())
+            c.interval = 1;
+    }
 
     for (view::SpectrumTrace *t : app.session->get_spectrum_traces()){
         if (t->enabled()){
@@ -264,6 +281,16 @@ struct LissajousConfig
     int     percent;
 };
 
+// The dialog's slider: from the share that holds WellLen samples up to
+// 100 % (just 100 for short captures). It starts at its minimum.
+static int lissajous_min_percent(AppHandles &app)
+{
+    const uint64_t limit = app.session->cur_samplelimits();
+    if (limit <= (uint64_t)dialogs::LissajousOptions::WellLen)
+        return 100;
+    return (int)ceil(dialogs::LissajousOptions::WellLen * 100.0 / limit);
+}
+
 static LissajousConfig current_lissajous(AppHandles &app)
 {
     LissajousConfig c;
@@ -278,7 +305,7 @@ static LissajousConfig current_lissajous(AppHandles &app)
         c.enable = false;
         c.x = -1;
         c.y = -1;
-        c.percent = 100;
+        c.percent = lissajous_min_percent(app);
     }
     return c;
 }
@@ -302,10 +329,7 @@ static void apply_lissajous(AppHandles &app, const LissajousConfig &c)
 
 static int dso_channel_param(CommandContext &ctx, int param)
 {
-    int ch = ctx.channel(param);
-    if (dso_by_index(ctx.app(), ch) == NULL)
-        throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, QString("no DSO channel %1").arg(ch));
-    return ch;
+    return find_dso_signal(ctx.app(), ctx.channel(param))->get_index();
 }
 
 static QByteArray doubles_le(const std::vector<double> &values)
@@ -320,9 +344,8 @@ static QByteArray doubles_le(const std::vector<double> &values)
     return out;
 }
 
-void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
+void register_analysis_commands(CommandRegistry &r)
 {
-    (void)ctl;
     const int dso = CMD_DSO;
 
     //------------------------------------------------------------ math
@@ -363,7 +386,7 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":MATH:WIDTh", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
         MathConfig c = current_math(ctx.app());
-        c.width = (int)ctx.integer(0, 1, 100000);
+        c.width = (int)ctx.integer(0, 1, MathWidthMax);
         apply_math(ctx.app(), c);
     }, [](CommandContext &ctx){
         ctx.reply_int(current_math(ctx.app()).width);
@@ -392,7 +415,7 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":FFT:LENGth", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
         FftConfig c = current_fft(ctx.app());
-        uint64_t len = (uint64_t)ctx.integer(0, 1, Q_INT64_C(0x7fffffffffffffff));
+        uint64_t len = (uint64_t)ctx.integer(0, 1, std::numeric_limits<qint64>::max());
         std::vector<uint64_t> list = fft_lengths(ctx.app());
         if (std::find(list.begin(), list.end(), len) == list.end())
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "see :FFT:LENGth:LIST?");
@@ -416,7 +439,7 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":FFT:INTerval", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
         FftConfig c = current_fft(ctx.app());
-        int v = (int)ctx.integer(0, 1, 1 << 30);
+        int v = (int)ctx.integer(0, 1, std::numeric_limits<int>::max());
         std::vector<int> list = fft_intervals(ctx.app(), c.length);
         if (std::find(list.begin(), list.end(), v) == list.end())
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "see :FFT:INTerval:LIST?");
@@ -464,7 +487,7 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":FFT:RANGe", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
         FftConfig c = current_fft(ctx.app());
-        int v = (int)ctx.integer(0, 0, 100000);
+        int v = (int)ctx.integer(0, 0, std::numeric_limits<int>::max());
         std::vector<int> list = any_spectrum(ctx.app())->get_dbv_ranges();
         if (std::find(list.begin(), list.end(), v) == list.end())
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "see :FFT:RANGe:LIST?");
@@ -485,8 +508,8 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":FFT:PREamble", dso, NULL, [](CommandContext &ctx){
         view::SpectrumTrace *t = enabled_spectrum(ctx.app());
         data::SpectrumStack *stack = t->get_spectrum_stack();
-        double samplerate = t->get_index() >= 0 && dso_by_index(ctx.app(), t->get_index()) != NULL
-                                ? dso_by_index(ctx.app(), t->get_index())->data()->samplerate() : 0;
+        view::DsoSignal *source = dso_by_index(ctx.app(), t->get_index());
+        double samplerate = source != NULL ? source->data()->samplerate() : 0;
         QJsonObject o;
         o["channel"] = t->get_index();
         o["length"] = (double)stack->get_sample_num();
@@ -532,18 +555,18 @@ void register_analysis_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":LISSajous:PERCent", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
         LissajousConfig c = current_lissajous(ctx.app());
-        c.percent = (int)ctx.integer(0, 1, 100);
+        c.percent = (int)ctx.integer(0, lissajous_min_percent(ctx.app()), 100);
         apply_lissajous(ctx.app(), c);
     }, [](CommandContext &ctx){
         ctx.reply_int(current_lissajous(ctx.app()).percent);
-    }, "<1..100>");
+    }, "<percent>");
 
     //------------------------------------------------------------ reference
 
     // The reference dialog's Save and Clear buttons.
     r.add(":REFerence:SAVE", dso, [](CommandContext &ctx){
         ctx.require(1, 1);
-        view::DsoSignal *s = dso_by_index(ctx.app(), dso_channel_param(ctx, 0));
+        view::DsoSignal *s = find_dso_signal(ctx.app(), ctx.channel(0));
         if (s->data() == NULL || s->data()->empty())
             throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
         size_t before = ctx.app().session->get_ref_waves().size();

@@ -393,7 +393,8 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     edit_remoteLocalName->setText(app.appOptions.remoteLocalName);
     edit_remoteLocalName->setPlaceholderText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_LOCAL_DEFAULT), "default"));
     QSpinBox *spinBox_remoteMaxBlock = new QSpinBox();
-    spinBox_remoteMaxBlock->setRange(1, 1024);
+    // A reply's block header has at most 9 length digits.
+    spinBox_remoteMaxBlock->setRange(1, 999);
     spinBox_remoteMaxBlock->setSuffix(" MB");
     spinBox_remoteMaxBlock->setValue(app.appOptions.remoteMaxBlockMB);
 

@@ -48,6 +48,10 @@ namespace pv {
 
 class SigSession;
 
+namespace data {
+    class LogicSnapshot;
+}
+
 namespace view {
     class View;
 }
@@ -86,11 +90,23 @@ public:
         return _pattern;
     }
 
-    // A search without the progress dialog and message boxes: runs on the
-    // calling thread from the view's search position. On success pos is the
-    // match, to pass to found() on the GUI thread.
-    bool search(bool next, int64_t &pos, QString &error);
-    void found(int64_t pos);
+    // The Previous and Next buttons without the progress dialog and the
+    // message boxes, for a caller that searches on a worker thread:
+    // prepare_search() and finish_search() on the GUI thread, run_search()
+    // on any. prepare_search() returns false with an error, or with none
+    // when the search position is already at the end (or the start).
+    struct SearchJob
+    {
+        data::LogicSnapshot         *snapshot;
+        int64_t                     end;
+        int64_t                     pos;    // the match, after run_search()
+        bool                        next;
+        std::map<uint16_t, QString> pattern;
+    };
+
+    bool prepare_search(bool next, SearchJob &job, QString &error);
+    static bool run_search(SearchJob &job);
+    void finish_search(const SearchJob &job, bool found);
 
     inline bool is_busy(){
         return _is_busy;

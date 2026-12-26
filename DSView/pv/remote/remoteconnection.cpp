@@ -30,14 +30,17 @@ namespace remote {
 static const qint64 OutputHighWater = 1024 * 1024;
 static const int    OutputChunk = 256 * 1024;
 
-RemoteConnection::RemoteConnection(QIODevice *dev, const QString &peer, RemoteController *ctl)
+RemoteConnection::RemoteConnection(QIODevice *dev, const QString &peer, RemoteController *ctl) :
+    QObject(ctl)
 {
     _dev = dev;
     _peer = peer;
     _ctl = ctl;
-    _scan_pos = 0;
+    _skip = 0;
+    _skip_line = false;
     _unit_index = 0;
     _in_message = false;
+    _parse_error = 0;
     _suspended = false;
     _scheduled = false;
     _executing = false;
@@ -56,12 +59,8 @@ RemoteConnection::RemoteConnection(QIODevice *dev, const QString &peer, RemoteCo
     _dev->setParent(this);
 
     connect(_dev, SIGNAL(readyRead()), this, SLOT(on_ready_read()));
-    connect(_dev, SIGNAL(bytesWritten(qint64)), this, SLOT(on_bytes_written(qint64)));
+    connect(_dev, SIGNAL(bytesWritten(qint64)), this, SLOT(on_bytes_written()));
     connect(_dev, SIGNAL(disconnected()), this, SLOT(on_disconnected()));
-}
-
-RemoteConnection::~RemoteConnection()
-{
 }
 
 //------------------------------------------------------------ status
@@ -164,26 +163,41 @@ void RemoteConnection::operations_changed()
 
 void RemoteConnection::on_ready_read()
 {
-    _in.append(_dev->readAll());
+    QByteArray data = _dev->readAll();
+
+    // The rest of a message that was too long: drop it up to its end.
+    if (_skip > 0){
+        int n = (int)qMin<qint64>(_skip, data.size());
+        data.remove(0, n);
+        _skip -= n;
+    }
+    if (_skip == 0 && _skip_line){
+        int nl = data.indexOf('\n');
+        if (nl < 0)
+            return;
+        data.remove(0, nl + 1);
+        _skip_line = false;
+    }
+
+    _in.append(data);
 
     for (;;)
     {
-        int end = find_message_end(_in, _scan_pos);
+        qint64 needed = 0;
+        int end = find_message_end(_in, needed);
 
         if (end < 0){
-            if (_in.size() > MaxBlockBytes + MaxLineBytes){
+            if (qMax<qint64>(_in.size(), needed) > MaxMessageBytes){
                 push_error(SCPI_TOO_MUCH_DATA, "message too long");
+                _skip = qMax<qint64>(needed - _in.size(), 0);
+                _skip_line = true;
                 _in.clear();
             }
-            // Blocks are skipped as a whole, so a resumed scan must start
-            // from the message start; plain text can resume near the end.
-            _scan_pos = 0;
             break;
         }
 
         QByteArray msg = _in.left(end);
         _in.remove(0, end + 1);
-        _scan_pos = 0;
 
         while (msg.endsWith('\r'))
             msg.chop(1);
@@ -220,17 +234,12 @@ void RemoteConnection::process()
             if (_messages.empty())
                 break;
 
-            QByteArray msg = _messages.front();
+            ParsedMessage parsed = parse_program_message(_messages.front());
             _messages.pop_front();
 
-            try{
-                _units = parse_program_message(msg);
-            }
-            catch (const ScpiException &e){
-                push_error(e.code(), e.detail());
-                continue;
-            }
-
+            _units = parsed.units;
+            _parse_error = parsed.error;
+            _parse_detail = parsed.error_detail;
             _unit_index = 0;
             _in_message = true;
             _path.clear();
@@ -266,6 +275,11 @@ void RemoteConnection::finish_message()
 {
     _in_message = false;
     _units.clear();
+
+    if (_parse_error != 0){
+        push_error(_parse_error, _parse_detail);
+        _parse_error = 0;
+    }
 
     if (_responses.isEmpty())
         return;
@@ -328,9 +342,8 @@ void RemoteConnection::flush_output()
     }
 }
 
-void RemoteConnection::on_bytes_written(qint64 bytes)
+void RemoteConnection::on_bytes_written()
 {
-    (void)bytes;
     flush_output();
 }
 

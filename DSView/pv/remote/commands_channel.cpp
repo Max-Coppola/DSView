@@ -22,7 +22,6 @@
 // factor / zero / trigger level) and the analog probe options.
 
 #include "commands.h"
-#include "remotecontroller.h"
 
 #include <algorithm>
 #include <math.h>
@@ -57,15 +56,6 @@ static std::vector<sr_channel*> device_probes(AppHandles &app)
     return list;
 }
 
-static sr_channel* find_probe(AppHandles &app, int index)
-{
-    for (sr_channel *p : device_probes(app)){
-        if (p->index == index)
-            return p;
-    }
-    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, QString("no channel %1").arg(index));
-}
-
 static view::Signal* signal_or_null(AppHandles &app, int index)
 {
     for (view::Signal *s : app.session->get_signals()){
@@ -73,6 +63,14 @@ static view::Signal* signal_or_null(AppHandles &app, int index)
             return s;
     }
     return NULL;
+}
+
+// The probe of an enabled ANALOG channel: the Options dialog greys out the
+// settings of disabled ones.
+static sr_channel* enabled_analog_probe(CommandContext &ctx)
+{
+    suffix_analog_signal(ctx);
+    return suffix_probe(ctx);
 }
 
 // LOGIC and ANALOG channels are switched on and off in the Options dialog;
@@ -209,10 +207,28 @@ static const QStringList couplings = {"DC", "AC", "GND"};
 
 //------------------------------------------------------------ registration
 
-void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
+// The mapped range of an ANALOG channel, to two decimals as in the dialog.
+static void add_map_limit(CommandRegistry &r, const QString &header, int key)
 {
-    (void)ctl;
+    r.add(header, CMD_ANALOG | CMD_STOPPED, [key](CommandContext &ctx){
+        ctx.require(1, 1);
+        AppHandles &app = ctx.app();
+        require_probe_key(app, key);
+        sr_channel *probe = enabled_analog_probe(ctx);
+        bool def = false;
+        app.device->get_config_bool(SR_CONF_PROBE_MAP_DEFAULT, def, probe, NULL);
+        if (def)
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, "turn :CHANnel<n>:MAP:DEFault off first");
+        double v = ctx.number(0, -999999.99, 999999.99);
+        set_probe_option(app, probe, key, g_variant_new_double(round(v * 100) / 100));
+    }, [key](CommandContext &ctx){
+        view::AnalogSignal *s = suffix_analog_signal(ctx);
+        ctx.reply_number(key == SR_CONF_PROBE_MAP_MIN ? s->get_mapMin() : s->get_mapMax());
+    }, "<value>");
+}
 
+void register_channel_commands(CommandRegistry &r)
+{
     r.add(":CHANnel:COUNt", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
         ctx.reply_int((qint64)device_probes(ctx.app()).size());
     });
@@ -229,27 +245,24 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":CHANnel#:ENABle", CMD_NEED_DEVICE | CMD_NOT_FILE, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        int index = ctx.suffix();
         bool enable = ctx.boolean(0);
 
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, index);
-            if (app.device->is_hardware_logic() && index == 0 && !enable)
+            view::DsoSignal *s = suffix_dso_signal(ctx);
+            if (app.device->is_hardware_logic() && s->get_index() == 0 && !enable)
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "channel 0 can't be disabled on this device");
             s->set_enable(enable);
             return;
         }
 
         require_idle(app);
-        find_probe(app, index);
+        int index = suffix_probe(ctx)->index;
         set_probes_enabled(app, std::vector<int>(1, index), enable, false);
     }, [](CommandContext &ctx){
-        AppHandles &app = ctx.app();
-        int index = ctx.suffix();
-        if (app.device->get_work_mode() == DSO)
-            ctx.reply_bool(find_dso_signal(app, index)->enabled());
+        if (ctx.app().device->get_work_mode() == DSO)
+            ctx.reply_bool(suffix_dso_signal(ctx)->enabled());
         else
-            ctx.reply_bool(find_probe(app, index)->enabled);
+            ctx.reply_bool(suffix_probe(ctx)->enabled);
     }, "ON|OFF");
 
     r.add(":CHANnel:ENABle:ALL", CMD_LOGIC | CMD_ANALOG | CMD_NOT_FILE | CMD_STOPPED, [](CommandContext &ctx){
@@ -258,16 +271,17 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         set_probes_enabled(ctx.app(), std::vector<int>(), ctx.boolean(0), true);
     }, NULL, "ON|OFF");
 
-    // The name in the channel header (LOGIC and ANALOG; DSO names are
-    // fixed in the GUI).
-    // Not in DSO mode: DSView finds a DSO channel's profile settings by its
-    // name, so a renamed one would no longer load them.
+    // The name in the channel header. Not in DSO mode: DSView finds a DSO
+    // channel's profile settings by its name.
     r.add(":CHANnel#:LABel", CMD_LOGIC | CMD_ANALOG, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        int index = ctx.suffix();
-        QString name = ctx.string(0);
-        find_probe(app, index);
+        int index = suffix_probe(ctx)->index;
+
+        // As Header::on_action_set_name_triggered().
+        QString name = ctx.string(0).trimmed();
+        if (name.isEmpty())
+            name = QString::number(index);
 
         view::Signal *s = signal_or_null(app, index);
         if (s != NULL)
@@ -276,9 +290,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
             app.device->set_channel_name(index, name.toUtf8().data());
         app.view->header_updated();
     }, [](CommandContext &ctx){
-        AppHandles &app = ctx.app();
-        sr_channel *p = find_probe(app, ctx.suffix());
-        ctx.reply_string(QString::fromUtf8(p->name));
+        ctx.reply_string(QString::fromUtf8(suffix_probe(ctx)->name));
     }, "\"<name>\"");
 
     r.add(":CHANnel#:COLor", CMD_NEED_DEVICE, [](CommandContext &ctx){
@@ -286,10 +298,10 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         QColor c(ctx.string(0));
         if (!c.isValid())
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "\"#RRGGBB\" expected");
-        find_signal(ctx.app(), ctx.suffix())->set_colour(c);
+        suffix_signal(ctx)->set_colour(c);
         refresh_view(ctx.app());
     }, [](CommandContext &ctx){
-        ctx.reply_string(find_signal(ctx.app(), ctx.suffix())->get_colour().name().toUpper());
+        ctx.reply_string(suffix_signal(ctx)->get_colour().name().toUpper());
     }, "\"#RRGGBB\"");
 
     // Position in the view's list of channels and decoders (drag in the
@@ -297,12 +309,12 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":CHANnel#:ORDer", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        view::Signal *target = find_logic_signal(app, ctx.suffix());
+        view::Signal *target = suffix_logic_signal(ctx);
         int count = (int)ordered_traces(app).size();
         move_trace(app, target, (int)ctx.integer(0, 0, count - 1));
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
-        ctx.reply_int(trace_position(app, find_logic_signal(app, ctx.suffix())));
+        ctx.reply_int(trace_position(app, suffix_logic_signal(ctx)));
     }, "<position>");
 
     //------------------------------------------------------------ V/div
@@ -315,7 +327,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         double v = ctx.number(0);
 
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+            view::DsoSignal *s = suffix_dso_signal(ctx);
             if (!s->enabled())
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "the channel is disabled");
             double mv = v * 1000.0 / s->get_vDial()->get_factor();
@@ -326,7 +338,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
 
         require_idle(app);
         require_probe_key(app, SR_CONF_PROBE_VDIV);
-        sr_channel *probe = find_probe(app, ctx.suffix());
+        sr_channel *probe = suffix_probe(ctx);
         uint64_t mv = (uint64_t)llround(v * 1000.0);
         std::vector<uint64_t> list = probe_list(app, SR_CONF_PROBE_VDIV, "vdivs", "at");
         if (std::find(list.begin(), list.end(), mv) == list.end())
@@ -335,12 +347,12 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+            view::DsoSignal *s = suffix_dso_signal(ctx);
             ctx.reply_number(s->get_vDialValue() * (double)s->get_vDial()->get_factor() / 1000.0);
             return;
         }
         uint64_t mv = 0;
-        app.device->get_config_uint64(SR_CONF_PROBE_VDIV, mv, find_probe(app, ctx.suffix()), NULL);
+        app.device->get_config_uint64(SR_CONF_PROBE_VDIV, mv, suffix_probe(ctx), NULL);
         ctx.reply_number(mv / 1000.0);
     }, "<V/div>");
 
@@ -348,12 +360,13 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         AppHandles &app = ctx.app();
         QStringList list;
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+            view::DsoSignal *s = suffix_dso_signal(ctx);
             view::dslDial *dial = s->get_vDial();
             for (uint64_t i = 0; i < dial->get_count(); i++)
                 list.append(format_number(dial->get_value(i) * (double)dial->get_factor() / 1000.0));
         }
         else{
+            suffix_probe(ctx);
             for (uint64_t mv : probe_list(app, SR_CONF_PROBE_VDIV, "vdivs", "at"))
                 list.append(format_number(mv / 1000.0));
         }
@@ -372,7 +385,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "this device has no " + couplings[coupling] + " coupling");
 
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+            view::DsoSignal *s = suffix_dso_signal(ctx);
             if (!s->enabled())
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "the channel is disabled");
             s->set_acCoupling((uint8_t)coupling);
@@ -382,15 +395,15 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
 
         require_idle(app);
         require_probe_key(app, SR_CONF_PROBE_COUPLING);
-        set_probe_option(app, find_probe(app, ctx.suffix()), SR_CONF_PROBE_COUPLING,
+        set_probe_option(app, suffix_probe(ctx), SR_CONF_PROBE_COUPLING,
                          g_variant_new_byte((guchar)coupling));
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
         int c = 0;
         if (app.device->get_work_mode() == DSO)
-            c = find_dso_signal(app, ctx.suffix())->get_acCoupling();
+            c = suffix_dso_signal(ctx)->get_acCoupling();
         else
-            app.device->get_config_byte(SR_CONF_PROBE_COUPLING, c, find_probe(app, ctx.suffix()), NULL);
+            app.device->get_config_byte(SR_CONF_PROBE_COUPLING, c, suffix_probe(ctx), NULL);
         ctx.reply(couplings.value(c, "DC"));
     }, "DC|AC|GND");
 
@@ -399,7 +412,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":CHANnel#:PROBe", CMD_DSO, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+        view::DsoSignal *s = suffix_dso_signal(ctx);
         qint64 f = ctx.integer(0, 1, 100);
         if (f != 1 && f != 10 && f != 100)
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "1, 10 or 100 expected");
@@ -408,7 +421,7 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         s->set_factor((uint64_t)f);
         app.view->dso_factor_updated();
     }, [](CommandContext &ctx){
-        ctx.reply_int((qint64)find_dso_signal(ctx.app(), ctx.suffix())->get_factor());
+        ctx.reply_int((qint64)suffix_dso_signal(ctx)->get_factor());
     }, "1|10|100");
 
     // The zero marker: 0 at the top of the channel, 1 at the bottom.
@@ -418,13 +431,13 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         double ratio = ctx.number(0, 0.0, 1.0);
 
         if (app.device->get_work_mode() == DSO){
-            view::DsoSignal *s = find_dso_signal(app, ctx.suffix());
+            view::DsoSignal *s = suffix_dso_signal(ctx);
             if (!s->enabled())
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "the channel is disabled");
             s->move_zero(ratio);
         }
         else{
-            view::AnalogSignal *s = find_analog_signal(app, ctx.suffix());
+            view::AnalogSignal *s = suffix_analog_signal(ctx);
             if (app.session->is_running_status())
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "capture running");
             s->set_zero_ratio(ratio);
@@ -433,27 +446,27 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
         if (app.device->get_work_mode() == DSO)
-            ctx.reply_number(find_dso_signal(app, ctx.suffix())->get_zero_ratio());
+            ctx.reply_number(suffix_dso_signal(ctx)->get_zero_ratio());
         else
-            ctx.reply_number(find_analog_signal(app, ctx.suffix())->get_zero_ratio());
+            ctx.reply_number(suffix_analog_signal(ctx)->get_zero_ratio());
     }, "<0..1>");
 
     // The trigger level marker of a DSO channel, 0 top .. 1 bottom.
     r.add(":CHANnel#:TRIGger:LEVel", CMD_DSO, [](CommandContext &ctx){
         ctx.require(1, 1);
-        view::DsoSignal *s = find_dso_signal(ctx.app(), ctx.suffix());
+        view::DsoSignal *s = suffix_dso_signal(ctx);
         if (!s->enabled())
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "the channel is disabled");
         s->set_trig_ratio(ctx.number(0, 0.0, 1.0), true);
         refresh_view(ctx.app());
     }, [](CommandContext &ctx){
-        ctx.reply_number(find_dso_signal(ctx.app(), ctx.suffix())->get_trig_vrate());
+        ctx.reply_number(suffix_dso_signal(ctx)->get_trig_vrate());
     }, "<0..1>");
 
     // The AUTO button of a DSO channel header.
     r.add(":CHANnel#:AUTO", CMD_DSO | CMD_HARDWARE, [](CommandContext &ctx){
         ctx.require(0, 0);
-        view::DsoSignal *s = find_dso_signal(ctx.app(), ctx.suffix());
+        view::DsoSignal *s = suffix_dso_signal(ctx);
         if (!ctx.app().session->is_working())
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "only while a capture runs");
         if (!s->enabled())
@@ -467,17 +480,17 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_probe_key(app, SR_CONF_PROBE_MAP_DEFAULT);
-        set_probe_option(app, find_probe(app, ctx.suffix()), SR_CONF_PROBE_MAP_DEFAULT,
+        set_probe_option(app, enabled_analog_probe(ctx), SR_CONF_PROBE_MAP_DEFAULT,
                          g_variant_new_boolean(ctx.boolean(0)));
     }, [](CommandContext &ctx){
-        ctx.reply_bool(find_analog_signal(ctx.app(), ctx.suffix())->get_mapDefault());
+        ctx.reply_bool(suffix_analog_signal(ctx)->get_mapDefault());
     }, "ON|OFF");
 
     r.add(":CHANnel#:MAP:UNIT", CMD_ANALOG | CMD_STOPPED, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_probe_key(app, SR_CONF_PROBE_MAP_UNIT);
-        sr_channel *probe = find_probe(app, ctx.suffix());
+        sr_channel *probe = enabled_analog_probe(ctx);
         bool def = false;
         app.device->get_config_bool(SR_CONF_PROBE_MAP_DEFAULT, def, probe, NULL);
         if (def)
@@ -487,28 +500,11 @@ void register_channel_commands(CommandRegistry &r, RemoteController *ctl)
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "one of " + map_units(app).join(" "));
         set_probe_option(app, probe, SR_CONF_PROBE_MAP_UNIT, g_variant_new_string(unit.toUtf8().data()));
     }, [](CommandContext &ctx){
-        ctx.reply_string(find_analog_signal(ctx.app(), ctx.suffix())->get_mapUnit());
+        ctx.reply_string(suffix_analog_signal(ctx)->get_mapUnit());
     }, "\"<unit>\"");
 
-    for (int k = 0; k < 2; k++)
-    {
-        const int key = k == 0 ? SR_CONF_PROBE_MAP_MIN : SR_CONF_PROBE_MAP_MAX;
-        r.add(k == 0 ? ":CHANnel#:MAP:MIN" : ":CHANnel#:MAP:MAX", CMD_ANALOG | CMD_STOPPED, [key](CommandContext &ctx){
-            ctx.require(1, 1);
-            AppHandles &app = ctx.app();
-            require_probe_key(app, key);
-            sr_channel *probe = find_probe(app, ctx.suffix());
-            bool def = false;
-            app.device->get_config_bool(SR_CONF_PROBE_MAP_DEFAULT, def, probe, NULL);
-            if (def)
-                throw ScpiException(SCPI_SETTINGS_CONFLICT, "turn :CHANnel<n>:MAP:DEFault off first");
-            double v = ctx.number(0, -999999.99, 999999.99);
-            set_probe_option(app, probe, key, g_variant_new_double(round(v * 100) / 100));
-        }, [key](CommandContext &ctx){
-            view::AnalogSignal *s = find_analog_signal(ctx.app(), ctx.suffix());
-            ctx.reply_number(key == SR_CONF_PROBE_MAP_MIN ? s->get_mapMin() : s->get_mapMax());
-        }, "<value>");
-    }
+    add_map_limit(r, ":CHANnel#:MAP:MIN", SR_CONF_PROBE_MAP_MIN);
+    add_map_limit(r, ":CHANnel#:MAP:MAX", SR_CONF_PROBE_MAP_MAX);
 }
 
 } // namespace remote

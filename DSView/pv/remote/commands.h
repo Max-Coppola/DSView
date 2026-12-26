@@ -22,7 +22,6 @@
 
 #include <vector>
 #include <QString>
-#include <QStringList>
 
 #include "commandregistry.h"
 #include "apphandles.h"
@@ -30,7 +29,14 @@
 // Shared declarations of the command files (commands_*.cpp). Each file
 // registers the SCPI commands of one area.
 
+struct sr_channel;
+typedef struct _GVariant GVariant;
+
 namespace pv {
+
+namespace data {
+class Snapshot;
+}
 
 namespace view {
 class Trace;
@@ -42,19 +48,17 @@ class AnalogSignal;
 
 namespace remote {
 
-class RemoteController;
-
-void register_common_commands(CommandRegistry &r, RemoteController *ctl);
-void register_system_commands(CommandRegistry &r, RemoteController *ctl);
-void register_acquire_commands(CommandRegistry &r, RemoteController *ctl);
-void register_data_commands(CommandRegistry &r, RemoteController *ctl);
-void register_device_commands(CommandRegistry &r, RemoteController *ctl);
-void register_channel_commands(CommandRegistry &r, RemoteController *ctl);
-void register_trigger_commands(CommandRegistry &r, RemoteController *ctl);
-void register_decoder_commands(CommandRegistry &r, RemoteController *ctl);
-void register_measure_commands(CommandRegistry &r, RemoteController *ctl);
-void register_analysis_commands(CommandRegistry &r, RemoteController *ctl);
-void register_display_commands(CommandRegistry &r, RemoteController *ctl);
+void register_common_commands(CommandRegistry &r);
+void register_system_commands(CommandRegistry &r);
+void register_acquire_commands(CommandRegistry &r);
+void register_data_commands(CommandRegistry &r);
+void register_device_commands(CommandRegistry &r);
+void register_channel_commands(CommandRegistry &r);
+void register_trigger_commands(CommandRegistry &r);
+void register_decoder_commands(CommandRegistry &r);
+void register_measure_commands(CommandRegistry &r);
+void register_analysis_commands(CommandRegistry &r);
+void register_display_commands(CommandRegistry &r);
 
 // "LOGIC", "DSO" or "ANALOG".
 QString mode_name(int mode);
@@ -64,7 +68,14 @@ QString mode_name(int mode);
 view::Signal* find_signal(AppHandles &app, int index);
 view::LogicSignal* find_logic_signal(AppHandles &app, int index);
 view::DsoSignal* find_dso_signal(AppHandles &app, int index);
-view::AnalogSignal* find_analog_signal(AppHandles &app, int index);
+
+// The same for the channel a header suffix names (:CHANnel<n>:...); -114 if
+// there is no such channel.
+view::Signal* suffix_signal(CommandContext &ctx);
+view::LogicSignal* suffix_logic_signal(CommandContext &ctx);
+view::DsoSignal* suffix_dso_signal(CommandContext &ctx);
+view::AnalogSignal* suffix_analog_signal(CommandContext &ctx);
+sr_channel* suffix_probe(CommandContext &ctx);
 
 // The logic channels and decoders in the order the view shows them (LOGIC
 // mode; dragging in the header reorders both together).
@@ -72,12 +83,27 @@ std::vector<view::Trace*> ordered_traces(AppHandles &app);
 int trace_position(AppHandles &app, view::Trace *trace);
 void move_trace(AppHandles &app, view::Trace *trace, int position);
 
+// The capture of the current mode, and its length (for LOGIC, the samples
+// kept in its ring buffer).
+data::Snapshot* mode_snapshot(AppHandles &app);
+uint64_t snapshot_samples(int mode, data::Snapshot *snap);
+
+// A device or decoder value as text: a string as is, numbers plainly.
+QString gvariant_text(GVariant *v);
+
 // Throws -221 while a capture runs, -200 while data is being saved.
 void require_idle(AppHandles &app);
 
 // Resolves a path given to an :MMEMory command against the connection's
 // current directory (:MMEMory:CDIRectory).
 QString resolve_path(CommandContext &ctx, const QString &path);
+
+// A file to write, with suffix added when it has another one; -256 if its
+// directory does not exist.
+QString output_path(CommandContext &ctx, const QString &name, const QString &suffix);
+
+// A file to read; -256 if it does not exist.
+QString input_path(CommandContext &ctx, const QString &name);
 
 } // namespace remote
 } // namespace pv

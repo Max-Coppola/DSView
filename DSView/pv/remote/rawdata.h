@@ -21,9 +21,7 @@
 #define DSVIEW_PV_REMOTE_RAWDATA_H
 
 #include <stdint.h>
-#include <thread>
 #include <vector>
-#include <QObject>
 #include <QByteArray>
 
 namespace pv {
@@ -43,43 +41,13 @@ struct RawRequest
     uint64_t            stop;       // one past the last sample
 };
 
-// Builds the RAW payload of :DATA? on a worker thread:
+// The RAW payload of :DATA?, and its size:
 //  LOGIC   per channel, ceil(n/8) bytes, sample k is bit k%8 of byte k/8
 //  DSO     per channel, n bytes of 8-bit ADC codes
 //  ANALOG  per channel, n samples of unit-size ADC codes (little endian)
-// The caller keeps the capture from changing until finished().
-class RawDataJob : public QObject
-{
-    Q_OBJECT
-
-public:
-    RawDataJob(const RawRequest &req, QObject *parent = NULL);
-    ~RawDataJob();
-
-    static uint64_t payload_size(const RawRequest &req);
-
-    void start();
-
-    inline QByteArray& result(){
-        return _result;
-    }
-
-signals:
-    void finished();
-
-private slots:
-    void on_thread_done();
-
-private:
-    void run();
-    void build_logic();
-    void build_dso();
-    void build_analog();
-
-    RawRequest      _req;
-    QByteArray      _result;
-    std::thread     _thread;
-};
+// raw_payload() can run on a worker thread while the capture does not change.
+uint64_t raw_payload_size(const RawRequest &req);
+QByteArray raw_payload(const RawRequest &req);
 
 } // namespace remote
 } // namespace pv

@@ -22,15 +22,14 @@
 
 #include "commands.h"
 #include "remotecontroller.h"
-#include "remoteconnection.h"
 
 #include "../sigsession.h"
 #include "../deviceagent.h"
 #include "../toolbars/samplingbar.h"
 #include "../dock/triggerdock.h"
 #include "../data/snapshot.h"
-#include "../data/logicsnapshot.h"
 
+#include <limits>
 #include <math.h>
 
 namespace pv {
@@ -57,9 +56,9 @@ static void start_capture(CommandContext &ctx, bool instant)
     if (!ok)
         throw ScpiException(SCPI_EXECUTION_ERROR, error);
 
-    // DSO and ANALOG run continuously until :STOP, so *OPC does not wait
-    // for those; :SINGle captures one DSO frame.
-    if (!instant && app.device->get_work_mode() != LOGIC)
+    // DSO and ANALOG runs, and LOGIC loop mode, go on until :STOP, so *OPC
+    // does not wait for those; :SINGle captures one DSO frame.
+    if (!instant && (app.device->get_work_mode() != LOGIC || app.session->is_loop_mode()))
         return;
 
     // The start may already have failed and ended (synchronously, on this
@@ -69,21 +68,32 @@ static void start_capture(CommandContext &ctx, bool instant)
         ctx.controller()->end_operation(op);
 }
 
+static const QStringList collect_mode_names = {"SINGle", "REPeat", "LOOP"};
+static const int collect_modes[] = {COLLECT_SINGLE, COLLECT_REPEAT, COLLECT_LOOP};
+
 static uint64_t captured_samples(AppHandles &app)
 {
-    int mode = app.device->get_work_mode();
-    int type = mode == LOGIC ? SR_CHANNEL_LOGIC : (mode == DSO ? SR_CHANNEL_DSO : SR_CHANNEL_ANALOG);
-
-    data::Snapshot *snap = app.session->get_snapshot(type);
-    if (snap == NULL || snap->empty())
-        return 0;
-    return mode == LOGIC ? snap->get_ring_sample_count() : snap->get_sample_count();
+    data::Snapshot *snap = mode_snapshot(app);
+    return snap->empty() ? 0 : snapshot_samples(app.device->get_work_mode(), snap);
 }
 
-void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
+// The capture length, as the sample count selector shows it: seconds, or
+// seconds per division in DSO mode.
+static void reply_duration(CommandContext &ctx)
 {
-    (void)ctl;
+    ctx.reply_number(ctx.app().sampling_bar->selected_duration() / SR_SEC(1));
+}
 
+static void reply_duration_list(CommandContext &ctx)
+{
+    QStringList list;
+    for (double v : ctx.app().sampling_bar->duration_values())
+        list.append(format_number(v / SR_SEC(1)));
+    ctx.reply(list.join(","));
+}
+
+void register_acquire_commands(CommandRegistry &r)
+{
     r.add(":RUN", CMD_NEED_DEVICE, [](CommandContext &ctx){
         start_capture(ctx, false);
     }, NULL);
@@ -143,8 +153,7 @@ void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
     // The single / repeat / loop menu of the Start button.
     r.add(":ACQuire:MODE", CMD_LOGIC | CMD_NOT_FILE | CMD_STOPPED, [](CommandContext &ctx){
         ctx.require(1, 1);
-        static const int modes[] = {COLLECT_SINGLE, COLLECT_REPEAT, COLLECT_LOOP};
-        int mode = modes[ctx.choice(0, {"SINGle", "REPeat", "LOOP"})];
+        int mode = collect_modes[ctx.choice(0, collect_mode_names)];
         AppHandles &app = ctx.app();
 
         if (!app.sampling_bar->collect_mode_available(mode))
@@ -156,9 +165,11 @@ void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
 
         app.sampling_bar->apply_collect_mode(mode);
     }, [](CommandContext &ctx){
-        static const char *names[] = {"SING", "REP", "LOOP"};
         int mode = ctx.app().session->get_collect_mode();
-        ctx.reply(names[qBound(0, mode, 2)]);
+        for (int i = 0; i < collect_mode_names.size(); i++){
+            if (collect_modes[i] == mode)
+                ctx.reply_choice(collect_mode_names[i]);
+        }
     }, "SINGle|REPeat|LOOP");
 
     // The Interval dialog of repeat mode.
@@ -204,16 +215,9 @@ void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
         double v = ctx.number(0);
         if (!bar->select_duration(v * SR_SEC(1)))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " s; see :ACQuire:TIME:LIST?");
-    }, [](CommandContext &ctx){
-        ctx.reply_number(ctx.app().sampling_bar->selected_duration() / SR_SEC(1));
-    }, "<s>");
+    }, reply_duration, "<s>");
 
-    r.add(":ACQuire:TIME:LIST", CMD_LOGIC | CMD_ANALOG, NULL, [](CommandContext &ctx){
-        QStringList list;
-        for (double v : ctx.app().sampling_bar->duration_values())
-            list.append(format_number(v / SR_SEC(1)));
-        ctx.reply(list.join(","));
-    });
+    r.add(":ACQuire:TIME:LIST", CMD_LOGIC | CMD_ANALOG, NULL, reply_duration_list);
 
     // The sample count the selected length gives at the selected rate.
     r.add(":ACQuire:POINts", CMD_LOGIC | CMD_ANALOG | CMD_STOPPED, [](CommandContext &ctx){
@@ -222,7 +226,7 @@ void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
         if (!bar->duration_selectable())
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "the capture length can't be changed now");
 
-        qint64 n = ctx.integer(0, 1, Q_INT64_C(0x7fffffffffffffff));
+        qint64 n = ctx.integer(0, 1, std::numeric_limits<qint64>::max());
         uint64_t rate = bar->selected_sample_rate();
         for (double d : bar->duration_values()){
             if (toolbars::SamplingBar::sample_count_for(d, rate) == (uint64_t)n){
@@ -264,16 +268,9 @@ void register_acquire_commands(CommandRegistry &r, RemoteController *ctl)
         double v = ctx.number(0);
         if (!app.sampling_bar->select_duration(v * SR_SEC(1)))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " s/div; see :TIMebase:SCALe:LIST?");
-    }, [](CommandContext &ctx){
-        ctx.reply_number(ctx.app().sampling_bar->selected_duration() / SR_SEC(1));
-    }, "<s/div>");
+    }, reply_duration, "<s/div>");
 
-    r.add(":TIMebase:SCALe:LIST", CMD_DSO, NULL, [](CommandContext &ctx){
-        QStringList list;
-        for (double v : ctx.app().sampling_bar->duration_values())
-            list.append(format_number(v / SR_SEC(1)));
-        ctx.reply(list.join(","));
-    });
+    r.add(":TIMebase:SCALe:LIST", CMD_DSO, NULL, reply_duration_list);
 }
 
 } // namespace remote

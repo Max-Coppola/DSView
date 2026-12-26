@@ -28,9 +28,8 @@
 
 #include "commands.h"
 #include "remotecontroller.h"
-#include "remoteconnection.h"
-#include "threadjob.h"
 
+#include <limits>
 #include <memory>
 #include <QBuffer>
 #include <QFileInfo>
@@ -38,18 +37,15 @@
 #include <libsigrokdecode.h>
 
 #include "../sigsession.h"
-#include "../deviceagent.h"
 #include "../dock/protocoldock.h"
 #include "../view/view.h"
 #include "../view/cursor.h"
 #include "../view/decodetrace.h"
-#include "../view/logicsignal.h"
 #include "../data/decoderstack.h"
 #include "../data/decode/decoder.h"
 #include "../data/decode/row.h"
 #include "../data/decode/annotationtable.h"
 #include "../utility/encoding.h"
-#include "../config/appconfig.h"
 
 namespace pv {
 namespace remote {
@@ -57,14 +53,19 @@ namespace remote {
 using data::decode::Decoder;
 using data::decode::Row;
 
-static view::DecodeTrace* decoder_trace(CommandContext &ctx)
+// The decoder a header suffix names: its position in the protocol dock.
+static int decoder_index(CommandContext &ctx)
 {
     int index = ctx.suffix(0);
     if (index < 0 || index >= ctx.app().protocol_dock->protocol_count())
         throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE,
                             QString("no decoder %1; see :DECoder:COUNt?").arg(index));
+    return index;
+}
 
-    view::DecodeTrace *trace = ctx.app().session->get_decoder_trace(index);
+static view::DecodeTrace* decoder_trace(CommandContext &ctx)
+{
+    view::DecodeTrace *trace = ctx.app().session->get_decoder_trace(decoder_index(ctx));
     if (trace == NULL)
         throw ScpiException(SCPI_EXECUTION_ERROR, "decoder not found");
     return trace;
@@ -118,26 +119,12 @@ static const srd_decoder_option* find_option(CommandContext &ctx, Decoder *dec, 
     throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, id + " is not an option of this decoder");
 }
 
-static QString print_value(GVariant *v)
-{
-    if (g_variant_is_of_type(v, G_VARIANT_TYPE_STRING))
-        return QString::fromUtf8(g_variant_get_string(v, NULL));
-    if (g_variant_is_of_type(v, G_VARIANT_TYPE_INT64))
-        return QString::number((qlonglong)g_variant_get_int64(v));
-    if (g_variant_is_of_type(v, G_VARIANT_TYPE_DOUBLE))
-        return format_number(g_variant_get_double(v));
-    gchar *text = g_variant_print(v, FALSE);
-    QString s = QString::fromUtf8(text);
-    g_free(text);
-    return s;
-}
-
 static void reply_value(CommandContext &ctx, GVariant *v)
 {
     if (g_variant_is_of_type(v, G_VARIANT_TYPE_STRING))
-        ctx.reply_string(print_value(v));
+        ctx.reply_string(gvariant_text(v));
     else
-        ctx.reply(print_value(v));
+        ctx.reply(gvariant_text(v));
 }
 
 // The decoder option dialog's value for opt: an entry of its list, or a
@@ -151,13 +138,13 @@ static GVariant* option_value(CommandContext &ctx, const srd_decoder_option *opt
             GVariant *v = (GVariant*)l->data;
             bool match;
             if (g_variant_is_of_type(v, G_VARIANT_TYPE_STRING))
-                match = ctx.string(param).compare(print_value(v), Qt::CaseInsensitive) == 0;
+                match = ctx.string(param).compare(gvariant_text(v), Qt::CaseInsensitive) == 0;
             else if (p.kind == ScpiParam::Numeric)
                 match = g_variant_is_of_type(v, G_VARIANT_TYPE_INT64)
                             ? (double)g_variant_get_int64(v) == ctx.number(param)
                             : g_variant_get_double(v) == ctx.number(param);
             else
-                match = ctx.string(param) == print_value(v);
+                match = ctx.string(param) == gvariant_text(v);
             if (match)
                 return g_variant_ref(v);
         }
@@ -166,7 +153,7 @@ static GVariant* option_value(CommandContext &ctx, const srd_decoder_option *opt
 
     GVariant *v;
     if (g_variant_is_of_type(opt->def, G_VARIANT_TYPE_INT64))
-        v = g_variant_new_int64(ctx.integer(param, Q_INT64_C(-0x7fffffffffffffff), Q_INT64_C(0x7fffffffffffffff)));
+        v = g_variant_new_int64(ctx.integer(param, std::numeric_limits<qint64>::min(), std::numeric_limits<qint64>::max()));
     else if (g_variant_is_of_type(opt->def, G_VARIANT_TYPE_DOUBLE))
         v = g_variant_new_double(ctx.number(param));
     else if (g_variant_is_of_type(opt->def, G_VARIANT_TYPE_STRING))
@@ -195,31 +182,52 @@ static Row stack_row(CommandContext &ctx, data::DecoderStack *stack, int suffix_
     return rows[r];
 }
 
-// The table of the protocol list for rows (indexes into stack_rows());
-// empty selects the rows the protocol list shows.
-static QByteArray annotation_table(data::DecoderStack *stack, const QList<int> &select)
+// The rows of the protocol list to export, picked on the GUI thread:
+// indexes into stack_rows(), or empty for the rows the protocol list shows.
+struct TableRows
 {
+    std::vector<Row> rows;
+    std::vector<data::decode::AnnotationTableRow> table;    // points into rows
+};
+
+static std::shared_ptr<TableRows> pick_rows(data::DecoderStack *stack, const QList<int> &select)
+{
+    auto picked = std::make_shared<TableRows>();
     std::vector<Row> all = stack_rows(stack);
     std::map<const Row, bool> lshow = stack->get_rows_lshow();
-    std::vector<data::decode::AnnotationTableRow> rows;
 
     for (size_t i = 0; i < all.size(); i++){
-        bool take = select.isEmpty() ? lshow[all[i]] : select.contains((int)i);
-        if (take){
-            data::decode::AnnotationTableRow r;
-            r.title = all[i].title();
-            r.row = &all[i];
-            rows.push_back(r);
-        }
+        if (select.isEmpty() ? lshow[all[i]] : select.contains((int)i))
+            picked->rows.push_back(all[i]);
     }
+    for (const Row &row : picked->rows){
+        data::decode::AnnotationTableRow r;
+        r.title = row.title();
+        r.row = &row;
+        picked->table.push_back(r);
+    }
+    return picked;
+}
 
+// The protocol list's table; runs on a worker thread.
+static QByteArray annotation_table(data::DecoderStack *stack, const TableRows &rows)
+{
     QBuffer buf;
     buf.open(QIODevice::WriteOnly);
     QTextStream out(&buf);
     encoding::set_utf8(out);
-    data::decode::write_annotation_table(stack, rows, out, std::function<void(int)>(), NULL);
+    data::decode::write_annotation_table(stack, rows.table, out, std::function<void(int)>(), NULL);
     out.flush();
     return buf.data();
+}
+
+// A decoder whose annotations can be read: none of them is decoding.
+static data::DecoderStack* decoded_stack(CommandContext &ctx)
+{
+    data::DecoderStack *stack = decoder_trace(ctx)->decoder();
+    if (ctx.app().session->is_decoding())
+        throw ScpiException(SCPI_EXECUTION_ERROR, "decoding; wait with *OPC?");
+    return stack;
 }
 
 static int cursor_number(view::View *view, uint64_t key)
@@ -230,9 +238,8 @@ static int cursor_number(view::View *view, uint64_t key)
     return index < 0 ? 0 : index + 1;
 }
 
-void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
+void register_decoder_commands(CommandRegistry &r)
 {
-    (void)ctl;
     const int edit = CMD_LOGIC | CMD_STOPPED;
 
     r.add(":DECoder:CATalog", 0, NULL, [](CommandContext &ctx){
@@ -275,8 +282,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":DECoder#:DELete", edit, [](CommandContext &ctx){
         ctx.require(0, 0);
-        decoder_trace(ctx);
-        ctx.app().protocol_dock->remove_protocol(ctx.suffix());
+        ctx.app().protocol_dock->remove_protocol(decoder_index(ctx));
     }, NULL);
 
     r.add(":DECoder#:LAYer:COUNt", 0, NULL, [](CommandContext &ctx){
@@ -362,7 +368,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
         QStringList list;
         for (const GSList *l = opt->values; l; l = l->next){
             GVariant *v = (GVariant*)l->data;
-            list.append(g_variant_is_of_type(v, G_VARIANT_TYPE_STRING) ? quote_string(print_value(v)) : print_value(v));
+            list.append(g_variant_is_of_type(v, G_VARIANT_TYPE_STRING) ? quote_string(gvariant_text(v)) : gvariant_text(v));
         }
         ctx.reply(list.join(","));
     }, "\"<option>\"");
@@ -472,8 +478,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":DECoder#:LABel", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
-        decoder_trace(ctx);
-        ctx.app().session->set_decoder_row_label(ctx.suffix(), ctx.string(0));
+        ctx.app().session->set_decoder_row_label(decoder_index(ctx), ctx.string(0));
         ctx.app().view->signals_changed(NULL);
     }, [](CommandContext &ctx){
         ctx.reply_string(decoder_trace(ctx)->get_name());
@@ -496,8 +501,7 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
         QColor c(ctx.string(0));
         if (!c.isValid())
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "\"#RRGGBB\" expected");
-        decoder_trace(ctx);
-        ctx.app().session->set_decoder_base_colour(ctx.suffix(), c);
+        ctx.app().session->set_decoder_base_colour(decoder_index(ctx), c);
         ctx.app().view->signals_changed(NULL);
     }, [](CommandContext &ctx){
         ctx.reply_string(decoder_trace(ctx)->get_colour().name().toUpper());
@@ -506,16 +510,15 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
     // The data format combo box of the protocol dock entry.
     r.add(":DECoder#:FORMat", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
-        decoder_trace(ctx);
+        int index = decoder_index(ctx);
         dock::ProtocolDock *dock = ctx.app().protocol_dock;
-        QStringList allowed = dock->protocol_formats(ctx.suffix());
+        QStringList allowed = dock->protocol_formats(index);
         QString fmt = ctx.string(0).toLower();
         if (!allowed.contains(fmt))
             throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "one of " + allowed.join(" "));
-        dock->set_protocol_format(ctx.suffix(), fmt);
+        dock->set_protocol_format(index, fmt);
     }, [](CommandContext &ctx){
-        decoder_trace(ctx);
-        ctx.reply(ctx.app().protocol_dock->protocol_format(ctx.suffix()).toUpper());
+        ctx.reply(ctx.app().protocol_dock->protocol_format(decoder_index(ctx)).toUpper());
     }, "HEX|DEC|OCT|BIN|ASCII");
 
     //------------------------------------------------------------ results
@@ -531,54 +534,51 @@ void register_decoder_commands(CommandRegistry &r, RemoteController *ctl)
     // The protocol list as CSV ("Id,Time[ns],<rows>"), as Export in the
     // protocol list does. Optional parameters pick rows by their position in
     // :DECoder<n>:ROW:LIST?; without them, the rows the protocol list shows.
-    r.add(":DECoder#:DATA", CMD_LOGIC, NULL, [](CommandContext &ctx){
-        data::DecoderStack *stack = decoder_trace(ctx)->decoder();
-        if (stack->IsRunning())
-            throw ScpiException(SCPI_EXECUTION_ERROR, "decoding; wait with *OPC? after :DECoder<n>:APPLy");
+    r.add(":DECoder#:DATA", CMD_LOGIC | CMD_QUERY_STOPPED, NULL, [](CommandContext &ctx){
+        data::DecoderStack *stack = decoded_stack(ctx);
 
-        QList<int> rows;
+        QList<int> select;
         for (int i = 0; i < ctx.count(); i++)
-            rows.append((int)ctx.integer(i, 0, (qint64)stack_rows(stack).size() - 1));
+            select.append((int)ctx.integer(i, 0, (qint64)stack_rows(stack).size() - 1));
+        std::shared_ptr<TableRows> rows = pick_rows(stack, select);
 
         RemoteController *ctl = ctx.controller();
         std::shared_ptr<DeferredReply> reply = ctx.defer();
+        int op = ctl->begin_operation(ctx.connection(), "data");
         auto result = std::make_shared<QByteArray>();
-        quint64 max = ctl->max_block_bytes();
 
-        run_in_thread(ctl, [stack, rows, result](){
-            *result = annotation_table(stack, rows);
-        }, [reply, result, max](){
-            if ((quint64)result->size() > max)
+        ctl->run_job([stack, rows, result](){
+            *result = annotation_table(stack, *rows);
+        }, [ctl, reply, op, result](){
+            if ((quint64)result->size() > ctl->max_block_bytes())
                 reply->fail(SCPI_TOO_MUCH_DATA, "save it with :MMEMory:STORe:DECoder<n> instead");
             else
                 reply->complete(make_block(*result));
+            ctl->end_operation(op);
         });
     }, "[<row>{,<row>}]");
 
     // Export of the protocol list to a file (the dialog's CSV and TXT
     // formats write the same table).
-    r.add(":MMEMory:STORe:DECoder#", CMD_LOGIC, [](CommandContext &ctx){
+    r.add(":MMEMory:STORe:DECoder#", CMD_LOGIC | CMD_STOPPED, [](CommandContext &ctx){
         ctx.require(1, 1);
-        data::DecoderStack *stack = decoder_trace(ctx)->decoder();
-        if (stack->IsRunning())
-            throw ScpiException(SCPI_EXECUTION_ERROR, "decoding");
+        data::DecoderStack *stack = decoded_stack(ctx);
 
-        QString path = resolve_path(ctx, ctx.string(0));
-        if (QFileInfo(path).suffix().isEmpty())
-            path += ".csv";
-        if (!QFileInfo(QFileInfo(path).absolutePath()).isDir())
-            throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, "no such directory: " + QFileInfo(path).absolutePath());
+        QString name = ctx.string(0);
+        if (QFileInfo(name).suffix().isEmpty())
+            name += ".csv";
+        QString path = output_path(ctx, name, QString());
+        std::shared_ptr<TableRows> rows = pick_rows(stack, QList<int>());
 
         RemoteController *ctl = ctx.controller();
-        RemoteConnection *conn = ctx.connection();
-        int op = ctl->begin_operation(conn, "store");
+        int op = ctl->begin_operation(ctx.connection(), "store");
         auto ok = std::make_shared<bool>(false);
 
-        run_in_thread(ctl, [stack, path, ok](){
+        ctl->run_job([stack, rows, path, ok](){
             QFile file(path);
             if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
                 return;
-            file.write(annotation_table(stack, QList<int>()));
+            file.write(annotation_table(stack, *rows));
             *ok = true;
         }, [ctl, op, ok, path](){
             ctl->end_operation(op, *ok ? SCPI_NO_ERROR : SCPI_MASS_STORAGE_ERROR, "can't write " + path);

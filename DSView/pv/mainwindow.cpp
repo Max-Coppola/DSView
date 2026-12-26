@@ -360,6 +360,13 @@ namespace pv
         on_load_device_first();
     }
 
+    MainWindow::~MainWindow()
+    {
+        // Its jobs read the views and docks, which go with this window.
+        delete _remote;
+        _remote = NULL;
+    }
+
     void MainWindow::setup_remote()
     {
         remote::AppHandles h;
@@ -890,13 +897,8 @@ namespace pv
         return load_profile_file(file, error);
     }
 
-    bool MainWindow::open_data_file(const QString &file, bool force, QString &error)
+    bool MainWindow::open_data_file(const QString &file, QString &error)
     {
-        if (!force && _session->have_hardware_data() && _session->is_first_store_confirm()){
-            error = "the captured data is not saved";
-            return false;
-        }
-
         try
         {
             if (_device_agent->is_hardware()){
@@ -905,7 +907,6 @@ namespace pv
 
             if (!_session->set_file(file)){
                 error = "failed to load " + file;
-                _session->set_default_device();
                 return false;
             }
         }

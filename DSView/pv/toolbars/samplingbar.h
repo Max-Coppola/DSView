@@ -132,10 +132,9 @@ namespace pv
             bool collect_mode_available(int mode);
             void apply_collect_mode(int mode);
 
-            // Switches device as the device selector does, without the
-            // "save captured data?" prompt: with force false, unsaved data
-            // is an error instead.
-            bool select_device(ds_device_handle handle, bool force, QString *error);
+            // Switches device as the device selector does, without its
+            // "save captured data?" prompt.
+            bool select_device(ds_device_handle handle, QString *error);
 
             // Changes device options the way the Options dialog does: change
             // runs between DSV_MSG_BEGIN/END_DEVICE_OPTIONS, then the same

@@ -36,8 +36,6 @@ namespace remote {
 enum ScpiErrorCode
 {
     SCPI_NO_ERROR                   = 0,
-    SCPI_COMMAND_ERROR              = -100,
-    SCPI_INVALID_CHARACTER          = -101,
     SCPI_SYNTAX_ERROR               = -102,
     SCPI_DATA_TYPE_ERROR            = -104,
     SCPI_PARAMETER_NOT_ALLOWED      = -108,
@@ -58,8 +56,6 @@ enum ScpiErrorCode
     SCPI_MASS_STORAGE_ERROR         = -250,
     SCPI_FILE_NAME_NOT_FOUND        = -256,
     SCPI_QUEUE_OVERFLOW             = -350,
-    SCPI_QUERY_INTERRUPTED          = -410,
-    SCPI_QUERY_UNTERMINATED         = -420,
 };
 
 const char* scpi_error_text(int code);
@@ -114,15 +110,27 @@ struct ScpiUnit
     std::vector<ScpiParam> params;
 };
 
-// Splits one program message (a received line without its terminator) into
-// units. Throws ScpiException on a syntax error; the rest of the message is
-// then discarded, as SCPI requires.
-std::vector<ScpiUnit> parse_program_message(const QByteArray &msg);
+struct ParsedMessage
+{
+    std::vector<ScpiUnit> units;
+    int         error;          // 0, or the syntax error that ended the parse
+    QString     error_detail;
+};
 
-// Finds the end of the next program message in buf: the offset of its
-// terminating '\n', skipping newlines inside quoted strings and binary
-// blocks. Returns -1 if the message is still incomplete.
-int find_message_end(const QByteArray &buf, int from);
+// Splits one program message (a received line without its terminator) into
+// units. A syntax error ends the parse: the units before it still run, and
+// the rest of the message is discarded.
+ParsedMessage parse_program_message(const QByteArray &msg);
+
+// Finds the end of the first program message in buf: the offset of the
+// '\n' that ends it. A newline inside a definite-length block belongs to
+// the block. Returns -1 while the message is incomplete; then, if it is
+// waiting for the rest of a block, needed is the buffer size it waits for.
+int find_message_end(const QByteArray &buf, qint64 &needed);
+
+// Splits a numeric suffix off a keyword: "CHAN12" gives "CHAN" and 12.
+// Returns -1 if there is none, or it is too large.
+int split_suffix(const QString &word, QString &keyword);
 
 // Parses decimal numbers with optional SI multiplier and unit
 // ("100MHZ", "10 ms", "1.5E-6", "20u", "#HFF", "#B1010").

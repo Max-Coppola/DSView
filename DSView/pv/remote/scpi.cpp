@@ -30,8 +30,6 @@ const char* scpi_error_text(int code)
     switch (code)
     {
     case SCPI_NO_ERROR:                     return "No error";
-    case SCPI_COMMAND_ERROR:                return "Command error";
-    case SCPI_INVALID_CHARACTER:            return "Invalid character";
     case SCPI_SYNTAX_ERROR:                 return "Syntax error";
     case SCPI_DATA_TYPE_ERROR:              return "Data type error";
     case SCPI_PARAMETER_NOT_ALLOWED:        return "Parameter not allowed";
@@ -52,8 +50,6 @@ const char* scpi_error_text(int code)
     case SCPI_MASS_STORAGE_ERROR:           return "Mass storage error";
     case SCPI_FILE_NAME_NOT_FOUND:          return "File name not found";
     case SCPI_QUEUE_OVERFLOW:               return "Queue overflow";
-    case SCPI_QUERY_INTERRUPTED:            return "Query INTERRUPTED";
-    case SCPI_QUERY_UNTERMINATED:           return "Query UNTERMINATED";
     }
     return "Error";
 }
@@ -102,10 +98,8 @@ class MessageParser
 public:
     MessageParser(const QByteArray &msg) : _m(msg), _p(0) {}
 
-    std::vector<ScpiUnit> parse()
+    void parse(std::vector<ScpiUnit> &units)
     {
-        std::vector<ScpiUnit> units;
-
         for (;;)
         {
             skip_space();
@@ -144,8 +138,6 @@ public:
                 throw ScpiException(SCPI_SYNTAX_ERROR, "expected ';' or ','");
             _p++;
         }
-
-        return units;
     }
 
 private:
@@ -288,10 +280,12 @@ private:
         if (len_pos + digits > _m.size())
             throw ScpiException(SCPI_BLOCK_DATA_ERROR, "truncated length");
 
-        bool ok = false;
-        qint64 len = _m.mid(len_pos, digits).toLongLong(&ok);
-        if (!ok || len < 0)
-            throw ScpiException(SCPI_BLOCK_DATA_ERROR, "bad length");
+        qint64 len = 0;
+        for (int k = len_pos; k < len_pos + digits; k++){
+            if (!is_digit(_m.at(k)))
+                throw ScpiException(SCPI_BLOCK_DATA_ERROR, "bad length");
+            len = len * 10 + (_m.at(k) - '0');
+        }
 
         int data_pos = len_pos + digits;
         if (data_pos + len > _m.size())
@@ -317,17 +311,29 @@ private:
 
 } // namespace
 
-std::vector<ScpiUnit> parse_program_message(const QByteArray &msg)
+ParsedMessage parse_program_message(const QByteArray &msg)
 {
+    ParsedMessage result;
+    result.error = 0;
+
     MessageParser parser(msg);
-    return parser.parse();
+    try{
+        parser.parse(result.units);
+    }
+    catch (const ScpiException &e){
+        result.error = e.code();
+        result.error_detail = e.detail();
+    }
+    return result;
 }
 
-int find_message_end(const QByteArray &buf, int from)
+int find_message_end(const QByteArray &buf, qint64 &needed)
 {
     const int size = buf.size();
     char quote = 0;
-    int i = from;
+    int i = 0;
+
+    needed = 0;
 
     while (i < size)
     {
@@ -351,33 +357,59 @@ int find_message_end(const QByteArray &buf, int from)
             continue;
         }
 
+        // A definite-length block, #<digits><length><bytes>, can hold any
+        // byte. Anything else after '#' is left to the parser.
         if (c == '#' && i + 1 < size && buf.at(i + 1) >= '1' && buf.at(i + 1) <= '9')
         {
-            int digits = buf.at(i + 1) - '0';
-            if (i + 2 + digits > size)
-                return -1;
+            const int digits = buf.at(i + 1) - '0';
+            const int data_pos = i + 2 + digits;
+            qint64 len = 0;
+            bool header = true;
 
-            bool ok = false;
-            qint64 len = buf.mid(i + 2, digits).toLongLong(&ok);
-            if (!ok){
-                i++; // not a block after all; the parser will report it
+            for (int k = i + 2; k < data_pos; k++){
+                if (k >= size)
+                    return -1;
+                char d = buf.at(k);
+                if (d < '0' || d > '9'){
+                    header = false;
+                    break;
+                }
+                len = len * 10 + (d - '0');
+            }
+
+            if (!header){
+                i++;
                 continue;
             }
 
-            qint64 next = (qint64)i + 2 + digits + len;
-            if (next > size)
+            qint64 next = data_pos + len;
+            if (next > size){
+                needed = next;
                 return -1;
+            }
             i = (int)next;
             continue;
         }
-
-        if (c == '#' && i + 1 >= size)
-            return -1; // could be the start of a block header
 
         i++;
     }
 
     return -1;
+}
+
+int split_suffix(const QString &word, QString &keyword)
+{
+    int digits = word.size();
+    while (digits > 0 && word.at(digits - 1).isDigit())
+        digits--;
+
+    keyword = word.left(digits);
+    if (digits == word.size())
+        return -1;
+
+    bool ok = false;
+    int value = word.mid(digits).toInt(&ok);
+    return ok ? value : -1;
 }
 
 //------------------------------------------------------------------ numbers

@@ -51,14 +51,9 @@ RemoteController::RemoteController(const AppHandles &app, QObject *parent) :
     _app = app;
     _server = new RemoteServer(this);
     _next_op_id = 1;
+    _next_job_id = 1;
     _gui_block = 0;
     _rw_lock_owner = NULL;
-
-    _options.tcp_enable = false;
-    _options.tcp_port = 5025;
-    _options.bind_any = false;
-    _options.local_enable = false;
-    _options.max_block_bytes = 64ULL * 1024 * 1024;
 
     connect(_server, SIGNAL(new_connection(QIODevice*,QString)),
             this, SLOT(on_new_connection(QIODevice*,QString)));
@@ -70,23 +65,27 @@ RemoteController::RemoteController(const AppHandles &app, QObject *parent) :
 
 RemoteController::~RemoteController()
 {
+    // The jobs read the capture and the decoders, which must outlive them.
+    for (auto &job : _jobs)
+        job.second.join();
+
     _app.session->remove_msg_listener(this);
     stop();
 }
 
 void RemoteController::register_commands()
 {
-    register_common_commands(_registry, this);
-    register_system_commands(_registry, this);
-    register_acquire_commands(_registry, this);
-    register_data_commands(_registry, this);
-    register_device_commands(_registry, this);
-    register_channel_commands(_registry, this);
-    register_trigger_commands(_registry, this);
-    register_decoder_commands(_registry, this);
-    register_measure_commands(_registry, this);
-    register_analysis_commands(_registry, this);
-    register_display_commands(_registry, this);
+    register_common_commands(_registry);
+    register_system_commands(_registry);
+    register_acquire_commands(_registry);
+    register_data_commands(_registry);
+    register_device_commands(_registry);
+    register_channel_commands(_registry);
+    register_trigger_commands(_registry);
+    register_decoder_commands(_registry);
+    register_measure_commands(_registry);
+    register_analysis_commands(_registry);
+    register_display_commands(_registry);
 }
 
 QString RemoteController::start(const RemoteOptions &opt)
@@ -177,16 +176,6 @@ void RemoteController::on_connection_closed(RemoteConnection *conn)
 
 //------------------------------------------------------------ dispatch
 
-static QString mode_label(int mode)
-{
-    switch (mode){
-    case LOGIC:  return "LOGIC";
-    case DSO:    return "DSO";
-    case ANALOG: return "ANALOG";
-    }
-    return "?";
-}
-
 void RemoteController::check_guards(const Command *cmd, bool query)
 {
     int flags = cmd->flags;
@@ -198,6 +187,9 @@ void RemoteController::check_guards(const Command *cmd, bool query)
             title = modal->metaObject()->className();
         throw ScpiException(SCPI_EXECUTION_ERROR, "GUI dialog open: " + title);
     }
+
+    if (!query && !(flags & CMD_NO_GUARD) && _gui_block > 0)
+        throw ScpiException(SCPI_EXECUTION_ERROR, "busy reading or saving the capture");
 
     const int mode_flags = CMD_LOGIC | CMD_DSO | CMD_ANALOG;
     bool need_device = (flags & (CMD_NEED_DEVICE | mode_flags | CMD_NOT_FILE | CMD_HARDWARE)) != 0;
@@ -212,10 +204,10 @@ void RemoteController::check_guards(const Command *cmd, bool query)
                || (mode == DSO && (flags & CMD_DSO))
                || (mode == ANALOG && (flags & CMD_ANALOG));
         if (!ok)
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, "not available in " + mode_label(mode) + " mode");
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, "not available in " + mode_name(mode) + " mode");
     }
 
-    if ((flags & CMD_NOT_FILE) && _app.device->is_file())
+    if (!query && (flags & CMD_NOT_FILE) && _app.device->is_file())
         throw ScpiException(SCPI_SETTINGS_CONFLICT, "not available for a data file");
 
     if ((flags & CMD_HARDWARE) && !_app.device->is_hardware())
@@ -270,7 +262,11 @@ ExecResult RemoteController::execute(RemoteConnection *conn, const ScpiUnit &uni
 
         if (!ctx.params_seen() && !unit.params.empty()){
             if (ctx.deferred()){
-                ctx.deferred()->fail(SCPI_PARAMETER_NOT_ALLOWED);
+                // A reply that is already in still gets the error.
+                if (ctx.deferred()->is_done())
+                    conn->push_error(SCPI_PARAMETER_NOT_ALLOWED);
+                else
+                    ctx.deferred()->fail(SCPI_PARAMETER_NOT_ALLOWED);
                 return res;
             }
             throw ScpiException(SCPI_PARAMETER_NOT_ALLOWED);
@@ -361,8 +357,8 @@ void RemoteController::OnMessage(int msg)
     switch (msg)
     {
     case DSV_MSG_COLLECT_END:
-        // In repeat and loop mode a capture never ends by itself: one frame
-        // completes the operation.
+        // In repeat mode a capture never ends by itself: one frame completes
+        // the operation.
         if (!_app.session->is_single_mode())
             end_after_decoding("capture");
         break;
@@ -418,6 +414,27 @@ void RemoteController::block_gui(bool block)
     update_gui_lock();
 }
 
+void RemoteController::run_job(std::function<void()> work, std::function<void()> done)
+{
+    int id = _next_job_id++;
+    block_gui(true);
+
+    // The completion runs on this thread after run_job() returned, so the
+    // thread is in _jobs by then.
+    _jobs[id] = std::thread([this, id, work, done](){
+        work();
+        QMetaObject::invokeMethod(this, [this, id, done](){
+            auto it = _jobs.find(id);
+            if (it != _jobs.end()){
+                it->second.join();
+                _jobs.erase(it);
+            }
+            block_gui(false);
+            done();
+        }, Qt::QueuedConnection);
+    });
+}
+
 void RemoteController::set_rw_lock(RemoteConnection *owner, bool lock)
 {
     if (lock)
@@ -441,21 +458,19 @@ static QWidget* dock_container(QWidget *w)
 
 void RemoteController::update_gui_lock()
 {
-    bool all = _rw_lock_owner != NULL;
-    bool capture = all || _gui_block > 0;
+    bool locked = _rw_lock_owner != NULL || _gui_block > 0;
 
-    _app.sampling_bar->setEnabled(!capture);
-    _app.file_bar->setEnabled(!capture);
-    _app.trig_bar->setEnabled(!all);
-    _app.view->setEnabled(!all);
+    _app.sampling_bar->setEnabled(!locked);
+    _app.file_bar->setEnabled(!locked);
+    _app.trig_bar->setEnabled(!locked);
+    _app.view->setEnabled(!locked);
 
     QWidget *docks[] = {
-        (QWidget*)_app.trigger_dock, (QWidget*)_app.dso_trigger_dock,
-        (QWidget*)_app.protocol_dock, (QWidget*)_app.measure_dock,
-        (QWidget*)_app.search_dock,
+        _app.trigger_dock, _app.dso_trigger_dock, _app.protocol_dock,
+        _app.measure_dock, _app.search_dock,
     };
     for (QWidget *d : docks)
-        dock_container(d)->setEnabled(!all);
+        dock_container(d)->setEnabled(!locked);
 }
 
 void RemoteController::update_status()

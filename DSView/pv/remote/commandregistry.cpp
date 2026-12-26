@@ -115,7 +115,8 @@ qint64 CommandContext::integer(int i, qint64 min, qint64 max) const
     double v = number(i);
     if (v != floor(v))
         throw ScpiException(SCPI_DATA_TYPE_ERROR, "integer expected");
-    if (v < (double)min || v > (double)max)
+    // (double)max can round up past max: 2^63 does not fit a qint64.
+    if (v < (double)min || v > (double)max || v >= 9223372036854775808.0)
         throw ScpiException(SCPI_DATA_OUT_OF_RANGE,
             QString("%1 not in %2..%3").arg(format_number(v)).arg(min).arg(max));
     return (qint64)v;
@@ -168,10 +169,7 @@ int CommandContext::choice(int i, const QStringList &choices) const
             return k;
     }
 
-    QStringList names;
-    for (const QString &c : choices)
-        names.append(c);
-    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, names.join("|") + " expected");
+    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, choices.join("|") + " expected");
 }
 
 int CommandContext::channel(int i) const
@@ -181,16 +179,13 @@ int CommandContext::channel(int i) const
     if (p.kind == ScpiParam::Numeric)
         return (int)integer(i, 0, 63);
 
-    QString t = p.text.toUpper();
-    int digits = t.size();
-    while (digits > 0 && t.at(digits - 1).isDigit())
-        digits--;
-
-    QString name = t.left(digits);
-    if (digits < t.size() && (name == "CHAN" || name == "CHANNEL" || name == "CH"))
-        return t.mid(digits).toInt();
-
-    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "CHAN<n> expected");
+    QString name;
+    int index = split_suffix(p.text.toUpper(), name);
+    if (index < 0 || (name != "CHAN" && name != "CHANNEL" && name != "CH"))
+        throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "CHAN<n> expected");
+    if (index > 63)
+        throw ScpiException(SCPI_DATA_OUT_OF_RANGE, p.text + " not in CHAN0..CHAN63");
+    return index;
 }
 
 void CommandContext::reply_raw(const QByteArray &data)
@@ -309,14 +304,9 @@ bool CommandRegistry::match(const std::vector<PatternNode> &pattern, size_t pi,
         int value = -1;
 
         if (pn.suffix){
-            int digits = in.size();
-            while (digits > 0 && in.at(digits - 1).isDigit())
-                digits--;
-            if (digits < in.size() && keyword_matches(in.left(digits), pn.spelled)){
-                bool ok = false;
-                value = in.mid(digits).toInt(&ok);
-                hit = ok;
-            }
+            QString keyword;
+            value = split_suffix(in, keyword);
+            hit = value >= 0 && keyword_matches(keyword, pn.spelled);
         }
         else{
             hit = keyword_matches(in, pn.spelled);

@@ -24,6 +24,7 @@
 #include "commands.h"
 #include "remotecontroller.h"
 
+#include <math.h>
 #include <set>
 #include <glib.h>
 #include <libsigrok.h>
@@ -194,17 +195,6 @@ static std::vector<ListItem> list_items(DeviceAgent *dev, int key)
     return items;
 }
 
-static QString print_gvariant(GVariant *gvar)
-{
-    if (g_variant_is_of_type(gvar, G_VARIANT_TYPE("s")))
-        return QString::fromUtf8(g_variant_get_string(gvar, NULL));
-
-    gchar *text = g_variant_print(gvar, FALSE);
-    QString s = QString::fromUtf8(text);
-    g_free(text);
-    return s;
-}
-
 // The values of an enumerated key; the caller unrefs them.
 static std::vector<GVariant*> enum_values(DeviceAgent *dev, int key)
 {
@@ -274,7 +264,7 @@ static void query_option(CommandContext &ctx, const DeviceKey *k)
         break;
     }
     case KEY_ENUM:
-        ctx.reply_string(print_gvariant(gvar));
+        ctx.reply_string(gvariant_text(gvar));
         break;
     case KEY_BOOL:
         ctx.reply_bool(g_variant_get_boolean(gvar));
@@ -320,7 +310,7 @@ static GVariant* option_value(CommandContext &ctx, const DeviceKey *k, int param
         std::vector<GVariant*> values = enum_values(dev, k->key);
         GVariant *found = NULL;
         for (GVariant *v : values){
-            if (found == NULL && same_label(print_gvariant(v), text))
+            if (found == NULL && same_label(gvariant_text(v), text))
                 found = g_variant_ref(v);
             g_variant_unref(v);
         }
@@ -339,7 +329,8 @@ static GVariant* option_value(CommandContext &ctx, const DeviceKey *k, int param
         return gvar;
     }
     case KEY_DOUBLE:
-        return g_variant_new_double(ctx.number(param, k->min, k->max));
+        // In the dialog's 0.1 steps.
+        return g_variant_new_double(round(ctx.number(param, k->min, k->max) * 10) / 10);
     }
     throw ScpiException(SCPI_EXECUTION_ERROR);
 }
@@ -357,7 +348,7 @@ static QString option_values(CommandContext &ctx, const DeviceKey *k)
         break;
     case KEY_ENUM:
         for (GVariant *v : enum_values(dev, k->key)){
-            list.append(quote_string(print_gvariant(v)));
+            list.append(quote_string(gvariant_text(v)));
             g_variant_unref(v);
         }
         break;
@@ -371,9 +362,8 @@ static QString option_values(CommandContext &ctx, const DeviceKey *k)
     return list.join(",");
 }
 
-void register_device_commands(CommandRegistry &r, RemoteController *ctl)
+void register_device_commands(CommandRegistry &r)
 {
-    (void)ctl;
     const int flags = CMD_NEED_DEVICE | CMD_STOPPED | CMD_NOT_FILE;
 
     r.add(":DEVice:OPTion:LIST", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){

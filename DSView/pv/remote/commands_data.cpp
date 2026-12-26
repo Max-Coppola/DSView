@@ -26,6 +26,7 @@
 #include "rawdata.h"
 
 #include <QBuffer>
+#include <limits>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -47,6 +48,8 @@
 namespace pv {
 namespace remote {
 
+static const QStringList data_formats = {"RAW", "CSV", "VCD"};
+
 static int channel_type(int mode)
 {
     if (mode == LOGIC)
@@ -58,18 +61,10 @@ static int channel_type(int mode)
 
 static data::Snapshot* captured_snapshot(AppHandles &app)
 {
-    if (!app.device->have_instance())
-        throw ScpiException(SCPI_HARDWARE_MISSING, "no device");
-
-    data::Snapshot *snap = app.session->get_snapshot(channel_type(app.device->get_work_mode()));
-    if (snap == NULL || snap->empty())
+    data::Snapshot *snap = mode_snapshot(app);
+    if (snap->empty())
         throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
     return snap;
-}
-
-static uint64_t total_samples(int mode, data::Snapshot *snap)
-{
-    return mode == LOGIC ? snap->get_ring_sample_count() : snap->get_sample_count();
 }
 
 // The channels, range and snapshot :DATA? reads, checked against the
@@ -107,7 +102,7 @@ static RawRequest make_request(CommandContext &ctx)
     if (req.channels.empty())
         throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no channel has data");
 
-    uint64_t total = total_samples(req.mode, req.snapshot);
+    uint64_t total = snapshot_samples(req.mode, req.snapshot);
     req.start = ds.start;
     req.stop = (ds.stop == 0 || ds.stop > total) ? total : ds.stop;
 
@@ -122,15 +117,13 @@ static QJsonObject preamble(CommandContext &ctx, const RawRequest &req)
 {
     AppHandles &app = ctx.app();
     DataSettings &ds = ctx.connection()->data_settings();
-    static const char *formats[] = {"RAW", "CSV", "VCD"};
-
     QJsonObject o;
-    o["format"] = formats[ds.format];
+    o["format"] = data_formats[ds.format];
     o["mode"] = mode_name(req.mode);
     o["samplerate"] = (double)app.session->cur_snap_samplerate();
     o["start"] = (double)req.start;
     o["samples"] = (double)(req.stop - req.start);
-    o["total_samples"] = (double)total_samples(req.mode, req.snapshot);
+    o["total_samples"] = (double)snapshot_samples(req.mode, req.snapshot);
     o["trigger_pos"] = (double)app.session->get_trigger_pos();
     o["triggered"] = app.session->is_triged();
 
@@ -139,7 +132,7 @@ static QJsonObject preamble(CommandContext &ctx, const RawRequest &req)
             o["layout"] = "per channel: ceil(samples/8) bytes, sample k is bit k%8 of byte k/8";
         else
             o["layout"] = QString("per channel: samples x %1 byte ADC codes").arg(req.snapshot->get_unit_bytes());
-        o["bytes"] = (double)RawDataJob::payload_size(req);
+        o["bytes"] = (double)raw_payload_size(req);
     }
 
     QJsonArray channels;
@@ -214,7 +207,7 @@ static void read_data(CommandContext &ctx)
         store->SetExportSink(buf, ctl->max_block_bytes());
         store->SetExportFormat(export_id(ds.format));
         if (req.mode == LOGIC)
-            store->SetDataRange(req.start, req.stop == total_samples(req.mode, req.snapshot) ? 0 : req.stop);
+            store->SetDataRange(req.start, req.stop == snapshot_samples(req.mode, req.snapshot) ? 0 : req.stop);
         job->set_announce(false);
 
         if (!job->start(StoreJob::Export)){
@@ -241,24 +234,21 @@ static void read_data(CommandContext &ctx)
         return;
     }
 
-    uint64_t size = RawDataJob::payload_size(req);
+    uint64_t size = raw_payload_size(req);
     if (size > ctl->max_block_bytes())
         throw ScpiException(SCPI_TOO_MUCH_DATA,
             QString("%1 bytes, the limit is %2; read a smaller range or save to a file").arg(size).arg(ctl->max_block_bytes()));
 
-    RawDataJob *job = new RawDataJob(req, ctl);
     std::shared_ptr<DeferredReply> reply = ctx.defer();
     int op = ctl->begin_operation(ctx.connection(), "data");
-    ctl->block_gui(true);
+    auto result = std::make_shared<QByteArray>();
 
-    QObject::connect(job, &RawDataJob::finished, ctl, [=](){
-        reply->complete(make_block(job->result()));
+    ctl->run_job([req, result](){
+        *result = raw_payload(req);
+    }, [ctl, reply, op, result](){
+        reply->complete(make_block(*result));
         ctl->end_operation(op);
-        ctl->block_gui(false);
-        job->deleteLater();
     });
-
-    job->start();
 }
 
 // Rough upper bounds for CSV and VCD, exact for RAW.
@@ -271,24 +261,10 @@ static uint64_t estimate_size(CommandContext &ctx)
     uint64_t nch = req.channels.size();
 
     if (ds.format == DATA_RAW)
-        return RawDataJob::payload_size(req);
+        return raw_payload_size(req);
     if (ds.format == DATA_VCD)
         return 1024 + n * (nch * 4 + 16);
     return 1024 + n * (nch * 10 + 24);
-}
-
-static QString checked_file(CommandContext &ctx, const QString &name, const QString &suffix)
-{
-    QString path = resolve_path(ctx, name);
-    QFileInfo info(path);
-
-    if (!suffix.isEmpty() && info.suffix().compare(suffix, Qt::CaseInsensitive) != 0)
-        path += "." + suffix;
-
-    if (!QFileInfo(info.absolutePath()).isDir())
-        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, "no such directory: " + info.absolutePath());
-
-    return path;
 }
 
 static void run_store_job(CommandContext &ctx, StoreJob *job, StoreJob::Kind kind)
@@ -311,10 +287,16 @@ static void run_store_job(CommandContext &ctx, StoreJob *job, StoreJob::Kind kin
     });
 }
 
-static void set_store_range(CommandContext &ctx, StoreSession *store)
+// The :DATA:STARt/STOP range a save or export of LOGIC data covers, as
+// StoreSession::SetDataRange() takes it (stop 0 = to the end).
+static void store_range(CommandContext &ctx, uint64_t &start, uint64_t &stop)
 {
     AppHandles &app = ctx.app();
     DataSettings &ds = ctx.connection()->data_settings();
+    data::Snapshot *snap = captured_snapshot(app);
+
+    start = 0;
+    stop = 0;
 
     if (app.device->get_work_mode() != LOGIC){
         if (ds.start != 0 || ds.stop != 0)
@@ -322,26 +304,21 @@ static void set_store_range(CommandContext &ctx, StoreSession *store)
         return;
     }
 
-    data::Snapshot *snap = captured_snapshot(app);
-    uint64_t total = total_samples(LOGIC, snap);
-    uint64_t stop = (ds.stop == 0 || ds.stop >= total) ? 0 : ds.stop;
+    uint64_t total = snapshot_samples(LOGIC, snap);
+    start = ds.start;
+    stop = (ds.stop == 0 || ds.stop >= total) ? 0 : ds.stop;
 
-    if (ds.start >= total || (stop != 0 && ds.start >= stop))
+    if (start >= total || (stop != 0 && start >= stop))
         throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "start is past the end of the range");
-
-    store->SetDataRange(ds.start, stop);
 }
 
-void register_data_commands(CommandRegistry &r, RemoteController *ctl)
+void register_data_commands(CommandRegistry &r)
 {
-    (void)ctl;
-
     r.add(":DATA:FORMat", CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(1, 1);
-        ctx.connection()->data_settings().format = ctx.choice(0, {"RAW", "CSV", "VCD"});
+        ctx.connection()->data_settings().format = ctx.choice(0, data_formats);
     }, [](CommandContext &ctx){
-        static const char *names[] = {"RAW", "CSV", "VCD"};
-        ctx.reply(names[ctx.connection()->data_settings().format]);
+        ctx.reply_choice(data_formats[ctx.connection()->data_settings().format]);
     }, "RAW|CSV|VCD");
 
     r.add(":DATA:SOURce", CMD_NO_GUARD, [](CommandContext &ctx){
@@ -371,14 +348,14 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":DATA:STARt", CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(1, 1);
-        ctx.connection()->data_settings().start = (uint64_t)ctx.integer(0, 0, Q_INT64_C(0x7fffffffffffffff));
+        ctx.connection()->data_settings().start = (uint64_t)ctx.integer(0, 0, std::numeric_limits<qint64>::max());
     }, [](CommandContext &ctx){
         ctx.reply_int((qint64)ctx.connection()->data_settings().start);
     }, "<sample>");
 
     r.add(":DATA:STOP", CMD_NO_GUARD, [](CommandContext &ctx){
         ctx.require(1, 1);
-        ctx.connection()->data_settings().stop = (uint64_t)ctx.integer(0, 0, Q_INT64_C(0x7fffffffffffffff));
+        ctx.connection()->data_settings().stop = (uint64_t)ctx.integer(0, 0, std::numeric_limits<qint64>::max());
     }, [](CommandContext &ctx){
         ctx.reply_int((qint64)ctx.connection()->data_settings().stop);
     }, "<sample, 0 = end>");
@@ -387,9 +364,9 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
     // CSV keeps rows that repeat the previous one.
     r.add(":DATA:ORIGinal", 0, [](CommandContext &ctx){
         ctx.require(1, 1);
-        AppConfig &app = AppConfig::Instance();
-        app.appOptions.originalData = ctx.boolean(0);
-        app.SaveApp();
+        AppConfig &cfg = AppConfig::Instance();
+        cfg.appOptions.originalData = ctx.boolean(0);
+        cfg.SaveApp();
     }, [](CommandContext &ctx){
         ctx.reply_bool(AppConfig::Instance().appOptions.originalData);
     }, "ON|OFF");
@@ -428,20 +405,14 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_idle(app);
-        captured_snapshot(app);
+        uint64_t start, stop;
+        store_range(ctx, start, stop);
+        QString path = output_path(ctx, ctx.string(0), "dsl");
 
-        QString path = checked_file(ctx, ctx.string(0), "dsl");
         StoreJob *job = new StoreJob(app.session, ctx.controller());
         StoreSession *store = job->store();
-
-        try{
-            set_store_range(ctx, store);
-        }
-        catch (...){
-            delete job;
-            throw;
-        }
-
+        if (app.device->get_work_mode() == LOGIC)
+            store->SetDataRange(start, stop);
         store->SetFileName(path);
         store->_sessionDataGetter = app.main;
         run_store_job(ctx, job, StoreJob::Save);
@@ -453,7 +424,8 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(1, 2);
         AppHandles &app = ctx.app();
         require_idle(app);
-        captured_snapshot(app);
+        uint64_t start, stop;
+        store_range(ctx, start, stop);
 
         static const QStringList formats = {"CSV", "VCD", "GNUPlot", "SRZip"};
         static const char *ids[] = {"csv", "vcd", "gnuplot", "srzip"};
@@ -465,7 +437,7 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
         }
         else{
             QString suffix = QFileInfo(name).suffix().toLower();
-            for (int i = 0; i < 4; i++){
+            for (int i = 0; i < formats.size(); i++){
                 if (suffix == ids[i])
                     fmt = i;
             }
@@ -476,18 +448,11 @@ void register_data_commands(CommandRegistry &r, RemoteController *ctl)
         if (app.device->get_work_mode() != LOGIC && fmt != 0)
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "only CSV is available in " + mode_name(app.device->get_work_mode()) + " mode");
 
-        QString path = checked_file(ctx, name, ids[fmt]);
+        QString path = output_path(ctx, name, ids[fmt]);
         StoreJob *job = new StoreJob(app.session, ctx.controller());
         StoreSession *store = job->store();
-
-        try{
-            set_store_range(ctx, store);
-        }
-        catch (...){
-            delete job;
-            throw;
-        }
-
+        if (app.device->get_work_mode() == LOGIC)
+            store->SetDataRange(start, stop);
         store->SetFileName(path);
         store->SetExportFormat(ids[fmt]);
         run_store_job(ctx, job, StoreJob::Export);

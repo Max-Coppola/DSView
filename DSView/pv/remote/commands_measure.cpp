@@ -22,8 +22,8 @@
 
 #include "commands.h"
 #include "remotecontroller.h"
-#include "threadjob.h"
 
+#include <limits>
 #include <math.h>
 #include <memory>
 #include <QJsonArray>
@@ -31,8 +31,8 @@
 #include <QJsonObject>
 
 #include "../sigsession.h"
-#include "../deviceagent.h"
 #include "../view/view.h"
+#include "../view/ruler.h"
 #include "../view/cursor.h"
 #include "../view/viewstatus.h"
 #include "../view/logicsignal.h"
@@ -76,6 +76,16 @@ static const QStringList measure_types = {
     "VMEan", "VPP", "VMAX", "VMIN", "POVershoot", "NOVershoot",
 };
 
+// A measure dock row a header suffix names, counted from 1 as listed;
+// returns its 0-based index.
+static int measure_row(CommandContext &ctx, bool edge)
+{
+    int row = ctx.suffix();
+    if (row < 1 || row > ctx.app().measure_dock->measure_row_count(edge))
+        throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "no such row");
+    return row - 1;
+}
+
 // The measure dock's distance (edge false) and edge rows.
 static void register_rows(CommandRegistry &r, bool edge)
 {
@@ -93,8 +103,7 @@ static void register_rows(CommandRegistry &r, bool edge)
 
     r.add(base + "#:DELete", CMD_NEED_DEVICE, [edge](CommandContext &ctx){
         ctx.require(0, 0);
-        if (!ctx.app().measure_dock->remove_measure_row(edge, ctx.suffix() - 1))
-            throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "no such row");
+        ctx.app().measure_dock->remove_measure_row(edge, measure_row(ctx, edge));
     }, NULL);
 
     // Rows are numbered from 1 as listed. Cursors as in the GUI, -1 none.
@@ -103,15 +112,12 @@ static void register_rows(CommandRegistry &r, bool edge)
         int c1 = cursor_param(ctx, 0, true);
         int c2 = cursor_param(ctx, 1, true);
         int ch = edge ? ctx.channel(2) : -1;
-        if (!ctx.app().measure_dock->set_measure_row(edge, ctx.suffix() - 1, c1, c2, ch))
-            throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE,
-                                edge ? "no such row, or the channel is not an enabled logic channel" : "no such row");
+        if (!ctx.app().measure_dock->set_measure_row(edge, measure_row(ctx, edge), c1, c2, ch))
+            throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "the channel is not an enabled logic channel");
     }, [edge](CommandContext &ctx){
         int c1, c2, ch;
         QString result;
-        if (ctx.suffix() < 1 || ctx.suffix() > ctx.app().measure_dock->measure_row_count(edge))
-            throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "no such row");
-        ctx.app().measure_dock->get_measure_row(edge, ctx.suffix() - 1, c1, c2, ch, result);
+        ctx.app().measure_dock->get_measure_row(edge, measure_row(ctx, edge), c1, c2, ch, result);
         if (edge)
             ctx.reply(QString("%1,%2,%3,%4").arg(c1).arg(c2).arg(ch).arg(quote_string(result)));
         else
@@ -127,15 +133,40 @@ static view::DsoSignal* measure_source(CommandContext &ctx, int param)
     return s;
 }
 
+// The measurement bar slot a header suffix names, counted from 1 as the
+// bar labels them (Measure1, ...); returns its 0-based index.
+static int measure_slot(CommandContext &ctx)
+{
+    int count = ctx.app().view->get_viewstatus()->measure_slot_count();
+    int slot = ctx.suffix();
+    if (slot < 1 || slot > count)
+        throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, QString("slots are 1..%1").arg(count));
+    return slot - 1;
+}
+
 static void reply_or_nan(CommandContext &ctx, bool valid, double v)
 {
     ctx.reply_number(valid ? v : NAN);
 }
 
-void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
+static double session_samplerate(CommandContext &ctx)
 {
-    (void)ctl;
+    return (double)ctx.app().session->cur_snap_samplerate();
+}
 
+// The two channels of the channel-to-channel dialog, compared.
+static view::DsoChannelCompare compare_channels(CommandContext &ctx)
+{
+    ctx.require(2, 2);
+    view::DsoChannelCompare c = view::dso_compare(measure_source(ctx, 0), measure_source(ctx, 1),
+                                                  session_samplerate(ctx));
+    if (!c.valid)
+        throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
+    return c;
+}
+
+void register_measure_commands(CommandRegistry &r)
+{
     //------------------------------------------------------------ cursors
 
     r.add(":CURSor:COUNt", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
@@ -144,14 +175,16 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":CURSor:ADD", CMD_NEED_DEVICE, [](CommandContext &ctx){
         ctx.require(1, 1);
-        ctx.app().view->add_cursor((uint64_t)ctx.integer(0, 0, Q_INT64_C(0x7fffffffffffffff)));
+        ctx.app().view->add_cursor((uint64_t)ctx.integer(0, 0, std::numeric_limits<qint64>::max()));
         ctx.app().view->show_cursors(true);
     }, NULL, "<sample>");
 
     r.add(":CURSor:CLEar", CMD_NEED_DEVICE, [](CommandContext &ctx){
         ctx.require(0, 0);
         view::View *view = ctx.app().view;
+        view->get_ruler()->rel_grabbed_cursor();
         view->clear_cursors();
+        view->show_cursors(false);
         emit view->cursor_update();
         view->viewport_update();
     }, NULL);
@@ -167,7 +200,7 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.require(1, 1);
         view::View *view = ctx.app().view;
         int i = cursor_index(ctx);
-        view->get_cursor_by_index(i)->set_index(ctx.integer(0, 0, Q_INT64_C(0x7fffffffffffffff)));
+        view->get_cursor_by_index(i)->set_index(ctx.integer(0, 0, std::numeric_limits<qint64>::max()));
         emit view->cursor_moved();
         view->viewport_update();
     }, [](CommandContext &ctx){
@@ -183,7 +216,12 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":CURSor#:DELete", CMD_NEED_DEVICE, [](CommandContext &ctx){
         ctx.require(0, 0);
         view::View *view = ctx.app().view;
-        view->del_cursor(view->get_cursor_by_index(cursor_index(ctx)));
+        view::Cursor *cursor = view->get_cursor_by_index(cursor_index(ctx));
+        // The ruler may be dragging it.
+        view->get_ruler()->rel_grabbed_cursor();
+        view->del_cursor(cursor);
+        if (view->get_cursorList().empty())
+            view->show_cursors(false);
         view->viewport_update();
     }, NULL);
 
@@ -252,20 +290,13 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
     // The ten slots of the DSO measurement bar (the DsoMeasure dialog).
     r.add(":MEASure:SLOT#", CMD_DSO, [](CommandContext &ctx){
         ctx.require(2, 2);
-        view::ViewStatus *bar = ctx.app().view->get_viewstatus();
-        int slot = ctx.suffix();
-        if (slot < 1 || slot > bar->measure_slot_count())
-            throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "slots are 1..10");
+        int slot = measure_slot(ctx);
         int type = ctx.choice(0, measure_types) + 1;
-        view::DsoSignal *s = find_dso_signal(ctx.app(), ctx.channel(1));
-        bar->set_measure(slot - 1, false, s->get_index(), (DSO_MEASURE_TYPE)type);
+        view::DsoSignal *s = measure_source(ctx, 1);
+        ctx.app().view->get_viewstatus()->set_measure(slot, false, s->get_index(), (DSO_MEASURE_TYPE)type);
     }, [](CommandContext &ctx){
-        view::ViewStatus *bar = ctx.app().view->get_viewstatus();
-        int slot = ctx.suffix();
-        if (slot < 1 || slot > bar->measure_slot_count())
-            throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "slots are 1..10");
         int sig, type;
-        bar->measure_slot(slot - 1, sig, type);
+        ctx.app().view->get_viewstatus()->measure_slot(measure_slot(ctx), sig, type);
         if (sig < 0 || type <= DSO_MS_BEGIN || type >= DSO_MS_END)
             ctx.reply("NONE");
         else
@@ -274,11 +305,7 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":MEASure:SLOT#:CLEar", CMD_DSO, [](CommandContext &ctx){
         ctx.require(0, 0);
-        view::ViewStatus *bar = ctx.app().view->get_viewstatus();
-        int slot = ctx.suffix();
-        if (slot < 1 || slot > bar->measure_slot_count())
-            throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, "slots are 1..10");
-        bar->clear_measure(slot - 1);
+        ctx.app().view->get_viewstatus()->clear_measure(measure_slot(ctx));
     }, NULL);
 
     //------------------------------------------------------------ analyses
@@ -287,7 +314,7 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":MEASure:HISTogram", CMD_DSO, NULL, [](CommandContext &ctx){
         ctx.require(1, 1);
         view::DsoSignal *s = measure_source(ctx, 0);
-        view::DsoHistogram h = view::dso_histogram(s, (double)ctx.app().session->cur_snap_samplerate());
+        view::DsoHistogram h = view::dso_histogram(s, session_samplerate(ctx));
         if (!h.valid)
             throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
 
@@ -317,29 +344,17 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
 
     // The channel-to-channel dialog. NaN where it shows "--".
     r.add(":MEASure:PHASe", CMD_DSO, NULL, [](CommandContext &ctx){
-        ctx.require(2, 2);
-        view::DsoChannelCompare c = view::dso_compare(measure_source(ctx, 0), measure_source(ctx, 1),
-                                                      (double)ctx.app().session->cur_snap_samplerate());
-        if (!c.valid)
-            throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
+        view::DsoChannelCompare c = compare_channels(ctx);
         reply_or_nan(ctx, c.have_phase, c.phase);
     }, "CHAN<a>,CHAN<b>");
 
     r.add(":MEASure:DELay", CMD_DSO, NULL, [](CommandContext &ctx){
-        ctx.require(2, 2);
-        view::DsoChannelCompare c = view::dso_compare(measure_source(ctx, 0), measure_source(ctx, 1),
-                                                      (double)ctx.app().session->cur_snap_samplerate());
-        if (!c.valid)
-            throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
+        view::DsoChannelCompare c = compare_channels(ctx);
         reply_or_nan(ctx, c.have_delay, c.delay / 1e9);
     }, "CHAN<a>,CHAN<b>");
 
     r.add(":MEASure:SKEW", CMD_DSO, NULL, [](CommandContext &ctx){
-        ctx.require(2, 2);
-        view::DsoChannelCompare c = view::dso_compare(measure_source(ctx, 0), measure_source(ctx, 1),
-                                                      (double)ctx.app().session->cur_snap_samplerate());
-        if (!c.valid)
-            throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no captured data");
+        view::DsoChannelCompare c = compare_channels(ctx);
         reply_or_nan(ctx, c.have_skew, c.skew / 1e9);
     }, "CHAN<a>,CHAN<b>");
 
@@ -351,7 +366,7 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
     // The search dialog's value for one logic channel.
     r.add(":SEARch:CHANnel#", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
-        find_logic_signal(ctx.app(), ctx.suffix());
+        suffix_logic_signal(ctx);
         dock::SearchDock *dock = ctx.app().search_dock;
         std::map<uint16_t, QString> pattern = dock->pattern();
         // The dialog lists every logic channel; start from all X.
@@ -362,11 +377,11 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
         pattern[ctx.suffix()] = search_codes[ctx.choice(0, search_values)];
         dock->set_pattern(pattern);
     }, [](CommandContext &ctx){
-        find_logic_signal(ctx.app(), ctx.suffix());
+        suffix_logic_signal(ctx);
         std::map<uint16_t, QString> pattern = ctx.app().search_dock->pattern();
         auto it = pattern.find(ctx.suffix());
         QString code = it == pattern.end() ? "X" : it->second.toUpper();
-        for (int i = 0; i < 6; i++){
+        for (int i = 0; i < search_values.size(); i++){
             if (code == search_codes[i])
                 ctx.reply(short_form(search_values[i]));
         }
@@ -389,23 +404,30 @@ void register_measure_commands(CommandRegistry &r, RemoteController *ctl)
     for (int k = 0; k < 2; k++)
     {
         bool next = k == 0;
-        r.add(next ? ":SEARch:NEXT" : ":SEARch:PREVious", CMD_LOGIC, NULL, [next](CommandContext &ctx){
+        r.add(next ? ":SEARch:NEXT" : ":SEARch:PREVious", CMD_LOGIC | CMD_QUERY_STOPPED, NULL, [next](CommandContext &ctx){
+            ctx.require(0, 0);
             dock::SearchDock *dock = ctx.app().search_dock;
             if (dock->is_busy())
                 throw ScpiException(SCPI_EXECUTION_ERROR, "a search is running");
 
+            auto job = std::make_shared<dock::SearchDock::SearchJob>();
+            QString error;
+            if (!dock->prepare_search(next, *job, error)){
+                if (!error.isEmpty())
+                    throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, error);
+                ctx.reply_int(-1);
+                return;
+            }
+
             RemoteController *ctl = ctx.controller();
             std::shared_ptr<DeferredReply> reply = ctx.defer();
-            auto pos = std::make_shared<int64_t>(0);
-            auto ok = std::make_shared<bool>(false);
+            auto found = std::make_shared<bool>(false);
 
-            run_in_thread(ctl, [dock, next, pos, ok](){
-                QString error;
-                *ok = dock->search(next, *pos, error);
-            }, [dock, reply, pos, ok](){
-                if (*ok)
-                    dock->found(*pos);
-                reply->complete(format_int(*ok ? *pos : -1).toUtf8());
+            ctl->run_job([job, found](){
+                *found = dock::SearchDock::run_search(*job);
+            }, [dock, reply, job, found](){
+                dock->finish_search(*job, *found);
+                reply->complete(format_int(*found ? job->pos : -1).toUtf8());
             });
         });
     }

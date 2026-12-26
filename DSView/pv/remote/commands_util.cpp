@@ -20,9 +20,10 @@
 #include "commands.h"
 #include "remoteconnection.h"
 
-#include <QDir>
 #include <algorithm>
+#include <QDir>
 #include <QFileInfo>
+#include <glib.h>
 
 #include "../sigsession.h"
 #include "../deviceagent.h"
@@ -32,6 +33,7 @@
 #include "../view/analogsignal.h"
 #include "../view/decodetrace.h"
 #include "../view/view.h"
+#include "../data/snapshot.h"
 
 namespace pv {
 namespace remote {
@@ -46,34 +48,62 @@ QString mode_name(int mode)
     return "UNKNOWN";
 }
 
-static view::Signal* find_typed(AppHandles &app, int index, int type)
+static view::Signal* find_typed(AppHandles &app, int index, int type, int code)
 {
     for (view::Signal *s : app.session->get_signals()){
         if (s->get_index() == index && (type < 0 || s->signal_type() == type))
             return s;
     }
-    throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE,
-                        QString("no channel %1 in this mode").arg(index));
+    throw ScpiException(code, QString("no channel %1 in this mode").arg(index));
 }
 
 view::Signal* find_signal(AppHandles &app, int index)
 {
-    return find_typed(app, index, -1);
+    return find_typed(app, index, -1, SCPI_ILLEGAL_PARAMETER_VALUE);
 }
 
 view::LogicSignal* find_logic_signal(AppHandles &app, int index)
 {
-    return static_cast<view::LogicSignal*>(find_typed(app, index, SR_CHANNEL_LOGIC));
+    return static_cast<view::LogicSignal*>(find_typed(app, index, SR_CHANNEL_LOGIC, SCPI_ILLEGAL_PARAMETER_VALUE));
 }
 
 view::DsoSignal* find_dso_signal(AppHandles &app, int index)
 {
-    return static_cast<view::DsoSignal*>(find_typed(app, index, SR_CHANNEL_DSO));
+    return static_cast<view::DsoSignal*>(find_typed(app, index, SR_CHANNEL_DSO, SCPI_ILLEGAL_PARAMETER_VALUE));
 }
 
-view::AnalogSignal* find_analog_signal(AppHandles &app, int index)
+view::Signal* suffix_signal(CommandContext &ctx)
 {
-    return static_cast<view::AnalogSignal*>(find_typed(app, index, SR_CHANNEL_ANALOG));
+    return find_typed(ctx.app(), ctx.suffix(), -1, SCPI_HEADER_SUFFIX_OUT_OF_RANGE);
+}
+
+view::LogicSignal* suffix_logic_signal(CommandContext &ctx)
+{
+    return static_cast<view::LogicSignal*>(
+        find_typed(ctx.app(), ctx.suffix(), SR_CHANNEL_LOGIC, SCPI_HEADER_SUFFIX_OUT_OF_RANGE));
+}
+
+view::DsoSignal* suffix_dso_signal(CommandContext &ctx)
+{
+    return static_cast<view::DsoSignal*>(
+        find_typed(ctx.app(), ctx.suffix(), SR_CHANNEL_DSO, SCPI_HEADER_SUFFIX_OUT_OF_RANGE));
+}
+
+view::AnalogSignal* suffix_analog_signal(CommandContext &ctx)
+{
+    return static_cast<view::AnalogSignal*>(
+        find_typed(ctx.app(), ctx.suffix(), SR_CHANNEL_ANALOG, SCPI_HEADER_SUFFIX_OUT_OF_RANGE));
+}
+
+sr_channel* suffix_probe(CommandContext &ctx)
+{
+    int index = ctx.suffix();
+    for (const GSList *l = ctx.app().device->get_channels(); l; l = l->next){
+        sr_channel *probe = (sr_channel*)l->data;
+        if (probe->index == index)
+            return probe;
+    }
+    throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, QString("no channel %1").arg(index));
 }
 
 std::vector<view::Trace*> ordered_traces(AppHandles &app)
@@ -122,6 +152,32 @@ void move_trace(AppHandles &app, view::Trace *trace, int position)
     app.view->update_all_trace_postion();
 }
 
+data::Snapshot* mode_snapshot(AppHandles &app)
+{
+    int mode = app.device->get_work_mode();
+    int type = mode == LOGIC ? SR_CHANNEL_LOGIC : (mode == DSO ? SR_CHANNEL_DSO : SR_CHANNEL_ANALOG);
+    return app.session->get_snapshot(type);
+}
+
+uint64_t snapshot_samples(int mode, data::Snapshot *snap)
+{
+    return mode == LOGIC ? snap->get_ring_sample_count() : snap->get_sample_count();
+}
+
+QString gvariant_text(GVariant *v)
+{
+    if (g_variant_is_of_type(v, G_VARIANT_TYPE_STRING))
+        return QString::fromUtf8(g_variant_get_string(v, NULL));
+    if (g_variant_is_of_type(v, G_VARIANT_TYPE_INT64))
+        return QString::number((qlonglong)g_variant_get_int64(v));
+    if (g_variant_is_of_type(v, G_VARIANT_TYPE_DOUBLE))
+        return format_number(g_variant_get_double(v));
+    gchar *text = g_variant_print(v, FALSE);
+    QString s = QString::fromUtf8(text);
+    g_free(text);
+    return s;
+}
+
 void require_idle(AppHandles &app)
 {
     if (app.session->is_working())
@@ -141,6 +197,27 @@ QString resolve_path(CommandContext &ctx, const QString &path)
 
     QFileInfo info(QDir(dir), path);
     return QDir::cleanPath(info.absoluteFilePath());
+}
+
+QString output_path(CommandContext &ctx, const QString &name, const QString &suffix)
+{
+    QString path = resolve_path(ctx, name);
+
+    if (!suffix.isEmpty() && QFileInfo(path).suffix().compare(suffix, Qt::CaseInsensitive) != 0)
+        path += "." + suffix;
+
+    QString dir = QFileInfo(path).absolutePath();
+    if (!QFileInfo(dir).isDir())
+        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, "no such directory: " + dir);
+    return path;
+}
+
+QString input_path(CommandContext &ctx, const QString &name)
+{
+    QString path = resolve_path(ctx, name);
+    if (!QFileInfo(path).isFile())
+        throw ScpiException(SCPI_FILE_NAME_NOT_FOUND, path);
+    return path;
 }
 
 } // namespace remote

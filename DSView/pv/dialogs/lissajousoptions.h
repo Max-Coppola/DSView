@@ -50,7 +50,8 @@ class LissajousOptions : public DSDialog, public IUiWindow
 {
 	Q_OBJECT
 
-private:
+public:
+    // Samples the Lissajous figure needs at least.
     static const int WellLen = SR_Kn(16);
 
 public:

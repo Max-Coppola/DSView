@@ -65,10 +65,6 @@ public:
     void complete(const QByteArray &response);
     void fail(int code, const QString &detail = QString());
 
-    inline bool is_query() const{
-        return _query;
-    }
-
     inline bool is_done() const{
         return _done;
     }
@@ -204,10 +200,6 @@ public:
 
     // One line per command form, for :SYSTem:HELP:HEADers?
     QStringList headers() const;
-
-    inline const std::vector<Command>& commands() const{
-        return _commands;
-    }
 
 private:
     static std::vector<PatternNode> compile(const QString &pattern);

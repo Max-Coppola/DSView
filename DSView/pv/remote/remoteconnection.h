@@ -61,8 +61,9 @@ class RemoteConnection : public QObject
     Q_OBJECT
 
 public:
-    static const int MaxLineBytes = 64 * 1024;
-    static const int MaxBlockBytes = 64 * 1024 * 1024;
+    // The largest program message a client may send (profiles are a few
+    // kilobytes).
+    static const int MaxMessageBytes = 16 * 1024 * 1024;
     static const int ErrorQueueSize = 32;
 
     // Standard event status register bits.
@@ -76,7 +77,6 @@ public:
     };
 
     RemoteConnection(QIODevice *dev, const QString &peer, RemoteController *ctl);
-    ~RemoteConnection();
 
     inline const QString& peer() const{
         return _peer;
@@ -90,10 +90,6 @@ public:
     }
 
     void clear_status();
-
-    inline int esr() const{
-        return _esr;
-    }
 
     int take_esr();
 
@@ -138,7 +134,7 @@ signals:
 
 private slots:
     void on_ready_read();
-    void on_bytes_written(qint64 bytes);
+    void on_bytes_written();
     void on_disconnected();
     void process();
 
@@ -153,13 +149,16 @@ private:
     RemoteController    *_ctl;
 
     QByteArray          _in;
-    int                 _scan_pos;
+    qint64              _skip;      // bytes still to drop of an oversized block
+    bool                _skip_line; // then the rest of its message
     std::deque<QByteArray> _messages;
 
     // The program message being executed.
     std::vector<ScpiUnit> _units;
     size_t              _unit_index;
     bool                _in_message;
+    int                 _parse_error;   // ended the message's parse, reported after its units
+    QString             _parse_detail;
     QStringList         _path;
     QList<QByteArray>   _responses;
 

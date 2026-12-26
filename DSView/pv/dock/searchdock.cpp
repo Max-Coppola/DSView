@@ -314,50 +314,46 @@ void SearchDock::set_pattern(const std::map<uint16_t, QString> &pattern)
     }
 }
 
-bool SearchDock::search(bool next, int64_t &pos, QString &error)
+bool SearchDock::prepare_search(bool next, SearchJob &job, QString &error)
 {
-    if (_is_busy){
-        error = "a search is running";
-        return false;
-    }
-
     const auto logic_snapshot = dynamic_cast<data::LogicSnapshot*>(_session->get_snapshot(SR_CHANNEL_LOGIC));
     if (logic_snapshot == NULL || logic_snapshot->empty()) {
         error = "no sample data";
         return false;
     }
 
-    const int64_t end = logic_snapshot->get_sample_count() - 1;
+    job.snapshot = logic_snapshot;
+    job.end = logic_snapshot->get_sample_count() - 1;
+    job.next = next;
+    job.pattern = _pattern;
 
     if (next){
-        pos = _view.get_search_pos() + _view.get_search_hit();
-        if (pos >= end){
-            error = "the search cursor is at the end";
+        job.pos = _view.get_search_pos() + _view.get_search_hit();
+        if (job.pos >= job.end)
             return false;
-        }
     }
     else{
-        pos = _view.get_search_pos();
-        if (pos == 0){
-            error = "the search cursor is at the start";
+        job.pos = _view.get_search_pos();
+        if (job.pos == 0)
             return false;
-        }
-        pos -= _view.get_search_hit();
+        job.pos -= _view.get_search_hit();
     }
 
     _is_cancel = false;
     _is_busy = true;
-    bool ret = logic_snapshot->pattern_search(0, end, pos, _pattern, next);
-    _is_busy = false;
-
-    if (!ret)
-        error = "pattern not found";
-    return ret;
+    return true;
 }
 
-void SearchDock::found(int64_t pos)
+bool SearchDock::run_search(SearchJob &job)
 {
-    _view.set_search_pos(pos, true);
+    return job.snapshot->pattern_search(0, job.end, job.pos, job.pattern, job.next);
+}
+
+void SearchDock::finish_search(const SearchJob &job, bool found)
+{
+    _is_busy = false;
+    if (found)
+        _view.set_search_pos(job.pos, true);
 }
 
 void SearchDock::UpdateLanguage()

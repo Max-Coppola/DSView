@@ -49,16 +49,14 @@ namespace remote {
 
 //------------------------------------------------------------ view
 
-static int view_width(AppHandles &app)
+// Brings the view's size up to date: showing or hiding a dock resizes it
+// only when the posted layout request runs. Throws if it has no width.
+static void update_view_size(AppHandles &app)
 {
-    // Showing or hiding a dock resizes the view only when the posted layout
-    // request runs.
     QCoreApplication::sendPostedEvents(NULL, QEvent::LayoutRequest);
 
-    int width = app.view->get_view_width();
-    if (width <= 0)
+    if (app.view->get_view_width() <= 0)
         throw ScpiException(SCPI_EXECUTION_ERROR, "the waveform view has no size");
-    return width;
 }
 
 //------------------------------------------------------------ screenshot
@@ -193,7 +191,7 @@ static std::vector<AppOption>& app_options()
     add_bool("remoteBindAny", o.remoteBindAny, EFFECT_REMOTE);
     add_bool("remoteLocalEnable", o.remoteLocalEnable, EFFECT_REMOTE);
     add_string("remoteLocalName", o.remoteLocalName, EFFECT_REMOTE);
-    add_int("remoteMaxBlockMB", o.remoteMaxBlockMB, 1, 1024, EFFECT_REMOTE);
+    add_int("remoteMaxBlockMB", o.remoteMaxBlockMB, 1, 999, EFFECT_REMOTE);
 
     // The "don't show again" choices of the startup hints.
     add_bool("showDocuments", h.showDocuments, EFFECT_HISTORY);
@@ -271,7 +269,12 @@ static void apply_option_effect(AppHandles &app, const AppOption &a)
         break;
 
     case EFFECT_TRACE:
+        app.view->set_trace_height_factor(*a.f);
+        break;
+
     case EFFECT_SPLIT:
+        cfg.SaveApp();
+        app.trig_bar->set_dso_split(*a.b);
         break;
     }
 }
@@ -280,16 +283,6 @@ static void set_option(CommandContext &ctx, AppOption &a)
 {
     AppHandles &app = ctx.app();
     AppOptions &o = AppConfig::Instance().appOptions;
-
-    // These two have their own setter, which saves the option.
-    if (a.effect == EFFECT_TRACE){
-        app.view->set_trace_height_factor(ctx.number(1, a.min, a.max));
-        return;
-    }
-    if (a.effect == EFFECT_SPLIT){
-        app.trig_bar->set_dso_split(ctx.boolean(1));
-        return;
-    }
 
     if (a.b != NULL){
         bool v = ctx.boolean(1);
@@ -335,7 +328,7 @@ static void set_option(CommandContext &ctx, AppOption &a)
 // "STRING".
 static QString option_info(const AppOption &a)
 {
-    if (a.b != NULL || a.effect == EFFECT_SPLIT)
+    if (a.b != NULL)
         return "BOOL";
     if (a.i != NULL)
         return "INT," + format_int((qint64)a.min) + "," + format_int((qint64)a.max);
@@ -352,10 +345,8 @@ static QString option_info(const AppOption &a)
 
 //------------------------------------------------------------ registration
 
-void register_display_commands(CommandRegistry &r, RemoteController *ctl)
+void register_display_commands(CommandRegistry &r)
 {
-    (void)ctl;
-
     static const QStringList themes = {"DARK", "LIGHT", "LATTe", "FRAPpe"};
     static const QStringList theme_styles = {THEME_STYLE_DARK, THEME_STYLE_LIGHT,
                                              THEME_STYLE_LATTE, THEME_STYLE_FRAPPE};
@@ -445,7 +436,7 @@ void register_display_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":DISPlay:VIEW:SCALe", CMD_LOGIC | CMD_ANALOG, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        view_width(app);
+        update_view_size(app);
 
         double scale = ctx.number(0);
         if (!(scale > 0))
@@ -468,7 +459,7 @@ void register_display_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":DISPlay:VIEW:OFFSet", CMD_NEED_DEVICE, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
-        view_width(app);
+        update_view_size(app);
 
         double scale = app.view->scale();
         app.view->set_scale_offset(scale, (int64_t)llround(ctx.number(0) / scale));
@@ -481,14 +472,15 @@ void register_display_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":DISPlay:VIEW:FIT", CMD_LOGIC | CMD_ANALOG, [](CommandContext &ctx){
         ctx.require(0, 0);
         AppHandles &app = ctx.app();
-        view_width(app);
+        update_view_size(app);
 
         app.view->auto_set_max_scale();
         app.view->set_scale_offset(app.view->get_maxscale(), 0);
     }, NULL);
 
     r.add(":DISPlay:VIEW:WIDTh", 0, NULL, [](CommandContext &ctx){
-        ctx.reply_int(view_width(ctx.app()));
+        update_view_size(ctx.app());
+        ctx.reply_int(ctx.app().view->get_view_width());
     });
 
     //------------------------------------------------------------ screenshot

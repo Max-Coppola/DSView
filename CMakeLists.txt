@@ -527,7 +527,6 @@ set(DSView_HEADERS
     DSView/pv/remote/remoteconnection.h
     DSView/pv/remote/remoteserver.h
     DSView/pv/remote/remotecontroller.h
-    DSView/pv/remote/rawdata.h
 )
 
 #===============================================================================

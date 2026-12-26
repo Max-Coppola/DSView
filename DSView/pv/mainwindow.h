@@ -97,6 +97,7 @@ public:
      
 public:
     explicit MainWindow(toolbars::TitleBar *title_bar, QWidget *parent = 0);
+    ~MainWindow();
 
     void openDoc();
 
@@ -154,7 +155,7 @@ public:
     bool load_profile_file(const QString &file, QString &error);
     bool store_profile_file(const QString &file, QString &error);
     bool load_default_profile(QString &error);
-    bool open_data_file(const QString &file, bool force, QString &error);
+    bool open_data_file(const QString &file, QString &error);
     
 private: 
 	void setup_ui();

@@ -186,7 +186,7 @@ static void _loadApp(AppOptions &o, QSettings &st)
         o.remoteTcpPort = 5025;
     }
 
-    if (o.remoteMaxBlockMB < 1 || o.remoteMaxBlockMB > 1024)
+    if (o.remoteMaxBlockMB < 1 || o.remoteMaxBlockMB > 999)
     {
         o.remoteMaxBlockMB = 64;
     }

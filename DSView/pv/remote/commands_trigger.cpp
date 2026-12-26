@@ -23,7 +23,6 @@
 // dock, written to the device at once, and the trigger level per channel.
 
 #include "commands.h"
-#include "remotecontroller.h"
 
 #include <QRegularExpression>
 #include <math.h>
@@ -40,6 +39,14 @@ namespace pv {
 namespace remote {
 
 static const int logic_trig = CMD_LOGIC | CMD_STOPPED;
+static const int dso_trig = CMD_DSO | CMD_NOT_FILE;
+
+// The DSO trigger dock's position range, in percent.
+static const int DsoTriggerPosMax = 99;
+
+static const QStringList trigger_types = {"SIMPle", "ADVanced", "SERial"};
+static const QStringList stage_logics = {"OR", "AND"};
+static const QStringList slopes = {"POSitive", "NEGative"};
 
 // "X01RFC" patterns, 16 channels, MSB (channel 15) first as the dock shows
 // them. Spaces are optional on input; the dock stores "X X X ...".
@@ -65,44 +72,47 @@ static QString compact_pattern(const QJsonValue &v)
     return s;
 }
 
-static dock::TriggerDock* trigger_dock(CommandContext &ctx)
-{
-    return ctx.app().trigger_dock;
-}
-
 static void require_32ch(CommandContext &ctx)
 {
-    if (trigger_dock(ctx)->channel_count() != 32)
+    if (ctx.app().trigger_dock->channel_count() != 32)
         throw ScpiException(SCPI_SETTINGS_CONFLICT, "only on 32-channel devices");
 }
 
-// A pattern field of the dock: stage values and serial start/stop/clock.
-static void add_pattern(CommandRegistry &r, const QString &header, std::function<QString(CommandContext&)> key,
+// The dock's key for a stage setting: name plus the STAGe<n> suffix.
+static QString stage_key(CommandContext &ctx, const QString &name)
+{
+    int stage = ctx.suffix(0);
+    if (stage < 0 || stage >= TriggerStages)
+        throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, QString("stages are 0..%1").arg(TriggerStages - 1));
+    return name + QString::number(stage);
+}
+
+// A pattern field of the dock: stage values (staged: the key is per stage)
+// and serial start/stop/clock/data.
+static void add_pattern(CommandRegistry &r, const QString &header, const QString &key, bool staged,
                         const QString &chars, bool ext32)
 {
     r.add(header, logic_trig, [=](CommandContext &ctx){
         ctx.require(1, 1);
         if (ext32)
             require_32ch(ctx);
-        trigger_dock(ctx)->set_setting(key(ctx), dock_pattern(ctx, 0, chars));
+        ctx.app().trigger_dock->set_setting(staged ? stage_key(ctx, key) : key, dock_pattern(ctx, 0, chars));
     }, [=](CommandContext &ctx){
         if (ext32)
             require_32ch(ctx);
-        ctx.reply_string(compact_pattern(trigger_dock(ctx)->setting(key(ctx))));
+        ctx.reply_string(compact_pattern(ctx.app().trigger_dock->setting(staged ? stage_key(ctx, key) : key)));
     }, "\"<16 x " + chars + ">\"");
 }
 
-static QString stage_key(CommandContext &ctx, const char *name)
+// A stage's Inv checkbox; the dock keeps it as 0 or 1.
+static void add_stage_invert(CommandRegistry &r, const QString &header, const QString &key)
 {
-    int stage = ctx.suffix(0);
-    if (stage < 0 || stage >= TriggerStages)
-        throw ScpiException(SCPI_HEADER_SUFFIX_OUT_OF_RANGE, QString("stages are 0..%1").arg(TriggerStages - 1));
-    return QString(name) + QString::number(stage);
-}
-
-static int dso_trigger_flags()
-{
-    return CMD_DSO | CMD_NOT_FILE;
+    r.add(header, logic_trig, [key](CommandContext &ctx){
+        ctx.require(1, 1);
+        ctx.app().trigger_dock->set_setting(stage_key(ctx, key), ctx.boolean(0) ? 1 : 0);
+    }, [key](CommandContext &ctx){
+        ctx.reply_bool(ctx.app().trigger_dock->setting(stage_key(ctx, key)).toInt() != 0);
+    }, "ON|OFF");
 }
 
 static void require_dso_trigger_editable(AppHandles &app)
@@ -128,10 +138,8 @@ static int dso_get_byte(AppHandles &app, int key)
     return v;
 }
 
-void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
+void register_trigger_commands(CommandRegistry &r)
 {
-    (void)ctl;
-
     //------------------------------------------------------------ position
 
     // LOGIC: the trigger dock's position slider (1 .. the device maximum).
@@ -151,7 +159,7 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
 
         // update_view() moves the dock's slider, whose handler also moves
         // the trigger marker of the view.
-        int pos = (int)ctx.integer(0, 1, 99);
+        int pos = (int)ctx.integer(0, 1, DsoTriggerPosMax);
         dso_set_byte(app, SR_CONF_HORIZ_TRIGGERPOS, pos);
     }, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
@@ -163,7 +171,7 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":TRIGger:POSition:MAX", CMD_LOGIC | CMD_DSO, NULL, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
-        ctx.reply_int(app.device->get_work_mode() == LOGIC ? app.trigger_dock->position_max() : 99);
+        ctx.reply_int(app.device->get_work_mode() == LOGIC ? app.trigger_dock->position_max() : DsoTriggerPosMax);
     });
 
     //------------------------------------------------------------ LOGIC
@@ -171,8 +179,8 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
     // The simple / advanced radio buttons and the Stage / Serial tab.
     r.add(":TRIGger:TYPE", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        int type = ctx.choice(0, {"SIMPle", "ADVanced", "SERial"});
-        dock::TriggerDock *dock = trigger_dock(ctx);
+        int type = ctx.choice(0, trigger_types);
+        dock::TriggerDock *dock = ctx.app().trigger_dock;
 
         if (type == 0){
             dock->set_setting("advTriggerMode", false);
@@ -188,11 +196,11 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
         if (!dock->is_advanced())
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "advanced triggers need DSLogic hardware, not in stream mode");
     }, [](CommandContext &ctx){
-        dock::TriggerDock *dock = trigger_dock(ctx);
+        dock::TriggerDock *dock = ctx.app().trigger_dock;
         if (!dock->is_advanced())
-            ctx.reply("SIMP");
+            ctx.reply_choice(trigger_types[0]);
         else
-            ctx.reply(dock->setting("triggerTab").toInt() == 0 ? "ADV" : "SER");
+            ctx.reply_choice(trigger_types[dock->setting("triggerTab").toInt() == 0 ? 1 : 2]);
     }, "SIMPle|ADVanced|SERial");
 
     // The trigger area of a logic channel header.
@@ -200,11 +208,11 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
 
     r.add(":TRIGger:CHANnel#", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        view::LogicSignal *s = find_logic_signal(ctx.app(), ctx.suffix());
+        view::LogicSignal *s = suffix_logic_signal(ctx);
         s->set_trig(ctx.choice(0, trig_names));
         ctx.app().view->header_updated();
     }, [](CommandContext &ctx){
-        view::LogicSignal *s = find_logic_signal(ctx.app(), ctx.suffix());
+        view::LogicSignal *s = suffix_logic_signal(ctx);
         ctx.reply(trig_names.value((int)s->get_trig(), "X"));
     }, "X|RISE|HIGH|FALL|LOW|EDGE");
 
@@ -221,87 +229,70 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
     r.add(":TRIGger:ADVanced:STAGes", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         int n = (int)ctx.integer(0, 1, TriggerStages);
-        trigger_dock(ctx)->set_setting("triggerStages", n - 1);
+        ctx.app().trigger_dock->set_setting("triggerStages", n - 1);
     }, [](CommandContext &ctx){
-        ctx.reply_int(trigger_dock(ctx)->setting("triggerStages").toInt() + 1);
+        ctx.reply_int(ctx.app().trigger_dock->setting("triggerStages").toInt() + 1);
     }, "<1..16>");
 
-    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue0", [](CommandContext &ctx){
-        return stage_key(ctx, "stageTriggerValue0");
-    }, "X01RFC", false);
-    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue1", [](CommandContext &ctx){
-        return stage_key(ctx, "stageTriggerValue1");
-    }, "X01RFC", false);
-    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue0:EXT32", [](CommandContext &ctx){
-        return stage_key(ctx, "stageTriggerExt32Value0");
-    }, "X01RFC", true);
-    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue1:EXT32", [](CommandContext &ctx){
-        return stage_key(ctx, "stageTriggerExt32Value1");
-    }, "X01RFC", true);
-
-    for (int k = 0; k < 2; k++){
-        const char *key = k == 0 ? "stageTriggerInv0" : "stageTriggerInv1";
-        r.add(k == 0 ? ":TRIGger:ADVanced:STAGe#:INVert0" : ":TRIGger:ADVanced:STAGe#:INVert1", logic_trig,
-            [key](CommandContext &ctx){
-                ctx.require(1, 1);
-                trigger_dock(ctx)->set_setting(stage_key(ctx, key), ctx.boolean(0) ? 1 : 0);
-            }, [key](CommandContext &ctx){
-                ctx.reply_bool(trigger_dock(ctx)->setting(stage_key(ctx, key)).toInt() != 0);
-            }, "ON|OFF");
-    }
+    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue0", "stageTriggerValue0", true, "X01RFC", false);
+    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue1", "stageTriggerValue1", true, "X01RFC", false);
+    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue0:EXT32", "stageTriggerExt32Value0", true, "X01RFC", true);
+    add_pattern(r, ":TRIGger:ADVanced:STAGe#:VALue1:EXT32", "stageTriggerExt32Value1", true, "X01RFC", true);
+    add_stage_invert(r, ":TRIGger:ADVanced:STAGe#:INVert0", "stageTriggerInv0");
+    add_stage_invert(r, ":TRIGger:ADVanced:STAGe#:INVert1", "stageTriggerInv1");
 
     r.add(":TRIGger:ADVanced:STAGe#:LOGic", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        trigger_dock(ctx)->set_setting(stage_key(ctx, "stageTriggerLogic"), ctx.choice(0, {"OR", "AND"}));
+        ctx.app().trigger_dock->set_setting(stage_key(ctx, "stageTriggerLogic"), ctx.choice(0, stage_logics));
     }, [](CommandContext &ctx){
-        ctx.reply(trigger_dock(ctx)->setting(stage_key(ctx, "stageTriggerLogic")).toInt() == 0 ? "OR" : "AND");
+        ctx.reply_choice(stage_logics[ctx.app().trigger_dock->setting(stage_key(ctx, "stageTriggerLogic")).toInt() == 0 ? 0 : 1]);
     }, "OR|AND");
 
     r.add(":TRIGger:ADVanced:STAGe#:CONTiguous", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        trigger_dock(ctx)->set_setting(stage_key(ctx, "stageTriggerContiguous"), ctx.boolean(0));
+        ctx.app().trigger_dock->set_setting(stage_key(ctx, "stageTriggerContiguous"), ctx.boolean(0));
     }, [](CommandContext &ctx){
-        ctx.reply_bool(trigger_dock(ctx)->setting(stage_key(ctx, "stageTriggerContiguous")).toBool());
+        ctx.reply_bool(ctx.app().trigger_dock->setting(stage_key(ctx, "stageTriggerContiguous")).toBool());
     }, "ON|OFF");
 
     r.add(":TRIGger:ADVanced:STAGe#:COUNt", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        trigger_dock(ctx)->set_setting(stage_key(ctx, "stageTriggerCount"), (double)ctx.integer(0, 1, INT32_MAX));
+        ctx.app().trigger_dock->set_setting(stage_key(ctx, "stageTriggerCount"), (double)ctx.integer(0, 1, INT32_MAX));
     }, [](CommandContext &ctx){
-        ctx.reply_int((qint64)trigger_dock(ctx)->setting(stage_key(ctx, "stageTriggerCount")).toDouble());
+        ctx.reply_int((qint64)ctx.app().trigger_dock->setting(stage_key(ctx, "stageTriggerCount")).toDouble());
     }, "<count>");
 
     // Serial trigger.
-    add_pattern(r, ":TRIGger:SERial:STARt", [](CommandContext &){ return QString("serialTriggerStart"); }, "X01RFC", false);
-    add_pattern(r, ":TRIGger:SERial:STOP", [](CommandContext &){ return QString("serialTriggerStop"); }, "X01RFC", false);
-    add_pattern(r, ":TRIGger:SERial:CLOCk", [](CommandContext &){ return QString("serialTriggerClock"); }, "X01RFC", false);
-    add_pattern(r, ":TRIGger:SERial:STARt:EXT32", [](CommandContext &){ return QString("serialTriggerExt32Start"); }, "X01RFC", true);
-    add_pattern(r, ":TRIGger:SERial:STOP:EXT32", [](CommandContext &){ return QString("serialTriggerExt32Stop"); }, "X01RFC", true);
-    add_pattern(r, ":TRIGger:SERial:CLOCk:EXT32", [](CommandContext &){ return QString("serialTriggerExt32Clock"); }, "X01RFC", true);
-    add_pattern(r, ":TRIGger:SERial:DATA:VALue", [](CommandContext &){ return QString("serialTriggerData"); }, "X01", false);
+    add_pattern(r, ":TRIGger:SERial:STARt", "serialTriggerStart", false, "X01RFC", false);
+    add_pattern(r, ":TRIGger:SERial:STOP", "serialTriggerStop", false, "X01RFC", false);
+    add_pattern(r, ":TRIGger:SERial:CLOCk", "serialTriggerClock", false, "X01RFC", false);
+    add_pattern(r, ":TRIGger:SERial:STARt:EXT32", "serialTriggerExt32Start", false, "X01RFC", true);
+    add_pattern(r, ":TRIGger:SERial:STOP:EXT32", "serialTriggerExt32Stop", false, "X01RFC", true);
+    add_pattern(r, ":TRIGger:SERial:CLOCk:EXT32", "serialTriggerExt32Clock", false, "X01RFC", true);
+    add_pattern(r, ":TRIGger:SERial:DATA:VALue", "serialTriggerData", false, "X01", false);
 
     r.add(":TRIGger:SERial:DATA:CHANnel", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         int ch = ctx.channel(0);
-        if (ch < 0 || ch >= trigger_dock(ctx)->channel_count())
+        if (ch < 0 || ch >= ctx.app().trigger_dock->channel_count())
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "no such channel");
-        trigger_dock(ctx)->set_setting("serialTriggerChannel", ch);
+        ctx.app().trigger_dock->set_setting("serialTriggerChannel", ch);
     }, [](CommandContext &ctx){
-        ctx.reply_int(trigger_dock(ctx)->setting("serialTriggerChannel").toInt());
+        ctx.reply_int(ctx.app().trigger_dock->setting("serialTriggerChannel").toInt());
     }, "<channel>");
 
     r.add(":TRIGger:SERial:DATA:BITS", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        trigger_dock(ctx)->set_setting("serialTriggerBits", (int)ctx.integer(0, 1, 16) - 1);
+        ctx.app().trigger_dock->set_setting("serialTriggerBits", (int)ctx.integer(0, 1, 16) - 1);
     }, [](CommandContext &ctx){
-        ctx.reply_int(trigger_dock(ctx)->setting("serialTriggerBits").toInt() + 1);
+        ctx.reply_int(ctx.app().trigger_dock->setting("serialTriggerBits").toInt() + 1);
     }, "<1..16>");
 
     //------------------------------------------------------------ DSO
 
     static const QStringList sources = {"AUTO", "CHAN0", "CHAN1", "AND", "OR"};
 
-    r.add(":TRIGger:SOURce", dso_trigger_flags(), [](CommandContext &ctx){
+    r.add(":TRIGger:SOURce", dso_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_dso_trigger_editable(app);
@@ -320,7 +311,7 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
     }, "AUTO|CHAN0|CHAN1|AND|OR");
 
     // The channel combo box used with the AUTO source.
-    r.add(":TRIGger:SOURce:CHANnel", dso_trigger_flags(), [](CommandContext &ctx){
+    r.add(":TRIGger:SOURce:CHANnel", dso_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_dso_trigger_editable(app);
@@ -331,17 +322,17 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
         ctx.reply_int(dso_get_byte(ctx.app(), SR_CONF_TRIGGER_CHANNEL));
     }, "<channel>");
 
-    r.add(":TRIGger:SLOPe", dso_trigger_flags(), [](CommandContext &ctx){
+    r.add(":TRIGger:SLOPe", dso_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         require_dso_trigger_editable(ctx.app());
-        dso_set_byte(ctx.app(), SR_CONF_TRIGGER_SLOPE, ctx.choice(0, {"POSitive", "NEGative"}));
+        dso_set_byte(ctx.app(), SR_CONF_TRIGGER_SLOPE, ctx.choice(0, slopes));
     }, [](CommandContext &ctx){
-        ctx.reply(dso_get_byte(ctx.app(), SR_CONF_TRIGGER_SLOPE) == 0 ? "POS" : "NEG");
+        ctx.reply_choice(slopes[dso_get_byte(ctx.app(), SR_CONF_TRIGGER_SLOPE) == 0 ? 0 : 1]);
     }, "POSitive|NEGative");
 
     // The hold-off slider and unit: steps of 100 ns up to 99.9 us, 100 us
     // up to 99.9 ms, 100 ms up to 1 s.
-    r.add(":TRIGger:HOLDoff", dso_trigger_flags(), [](CommandContext &ctx){
+    r.add(":TRIGger:HOLDoff", dso_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         AppHandles &app = ctx.app();
         require_dso_trigger_editable(app);
@@ -354,11 +345,12 @@ void register_trigger_commands(CommandRegistry &r, RemoteController *ctl)
         app.dso_trigger_dock->update_view();
     }, [](CommandContext &ctx){
         uint64_t holdoff = 0;
-        ctx.app().device->get_config_uint64(SR_CONF_TRIGGER_HOLDOFF, holdoff);
+        if (!ctx.app().device->get_config_uint64(SR_CONF_TRIGGER_HOLDOFF, holdoff))
+            throw ScpiException(SCPI_EXECUTION_ERROR, "the device did not report the value");
         ctx.reply_number(holdoff / 1e9);
     }, "<0..1 s>");
 
-    r.add(":TRIGger:SENSitivity", dso_trigger_flags(), [](CommandContext &ctx){
+    r.add(":TRIGger:SENSitivity", dso_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         require_dso_trigger_editable(ctx.app());
         dso_set_byte(ctx.app(), SR_CONF_TRIGGER_MARGIN, (int)ctx.integer(0, 0, 15));
