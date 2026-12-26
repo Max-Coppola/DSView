@@ -24,6 +24,8 @@
 #include <QString>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QAbstractItemView>
+#include <QStyle>
 #include "../config/appconfig.h"
 
 DsComboBox::DsComboBox(QWidget *parent) 
@@ -86,6 +88,13 @@ void DsComboBox::showPopup()
     popup->setStyleSheet("background-color:" + AppConfig::Instance().GetStyleColor().name());
 
 #else
+    // The list opens as wide as the box, which cuts entries longer than
+    // the current one ("2....in" for "2.00 min"): make room for the longest.
+    QAbstractItemView *list = view();
+    list->ensurePolished();
+    int width = list->sizeHintForColumn(0) + list->frameWidth() * 2
+              + list->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 8;
+    list->setMinimumWidth(qMax(width, this->width()));
     QComboBox::showPopup();
 #endif
 
