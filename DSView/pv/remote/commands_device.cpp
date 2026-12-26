@@ -431,7 +431,7 @@ void register_device_commands(CommandRegistry &r)
         }
 
         QString error;
-        bool ok = app.sampling_bar->apply_device_options([&](QString &err){
+        bool ok = app.sampling_bar->change_device_options([&](QString &err){
             if (!app.device->set_config(k->key, value)){
                 err = "the device refused the value";
                 return false;

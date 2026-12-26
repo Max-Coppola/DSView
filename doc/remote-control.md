@@ -321,7 +321,7 @@ Logic analyzer (the trigger dock; set at capture start, as in the GUI):
 | Command | |
 |---|---|
 | `:TRIGger:POSition <percent>` / `?`, `:TRIGger:POSition:MAX?` | Pre-trigger share of the capture. |
-| `:TRIGger:TYPE SIMPle\|ADVanced\|SERial` / `?` | Advanced and serial triggers need DSLogic hardware. |
+| `:TRIGger:TYPE SIMPle\|ADVanced\|SERial` / `?` | The trigger dock's three choices. Advanced and serial triggers need DSLogic hardware, not in stream mode (`-221` with the reason). |
 | `:TRIGger:CHANnel<n> X\|RISE\|HIGH\|FALL\|LOW\|EDGE` / `?`, `:TRIGger:CHANnel:CLEar` | Simple trigger. |
 | `:TRIGger:ADVanced:STAGes <1..16>` / `?` | Number of stages. |
 | `:TRIGger:ADVanced:STAGe<n>:VALue0\|VALue1 "<pattern>"` / `?` | 16 characters of `X01RFC`, channel 15 first. `:EXT32` sets channels 16 to 31. |
@@ -374,8 +374,31 @@ The level is per channel: `:CHANnel<n>:TRIGger:LEVel`.
 | `:MEASure:SLOT<n> <type>,CHAN<n>` / `?`, `:MEASure:SLOT<n>:CLEar` | The DSO measurement bar. |
 | `:MEASure:HISTogram? CHAN<n>` | DSO value and period histograms, with jitter, as JSON. |
 | `:MEASure:PHASe?\|DELay?\|SKEW? CHAN<a>,CHAN<b>` | DSO channel-to-channel measurement (degrees, seconds). |
-| `:SEARch:CHANnel<n> X\|LOW\|HIGH\|RISE\|FALL\|EDGE` / `?`, `:SEARch:CLEar` | The search pattern (LOGIC). |
-| `:SEARch:NEXT?`, `:SEARch:PREVious?` | Sample of the next or previous match, `-1` if none; the view moves to it. Needs the capture stopped. |
+| `:SEARch:CHANnel<n> X\|LOW\|HIGH\|RISE\|FALL\|EDGE` / `?`, `:SEARch:CLEar` | One channel's value in what the search finds (LOGIC): an event where all the channels set match at once. |
+| `:SEARch:QUERy "<json>"` / `?` | The whole search, as the search bar's dialog edits it: states, alternatives, buses and conditions, see below. |
+| `:SEARch:NEXT?`, `:SEARch:PREVious?` | First sample of the next or previous match from the search cursor, `-1` if none; the view moves to it. Needs the capture stopped. |
+
+The search is described in [search.md](search.md). `:SEARch:QUERy` takes it in the JSON form that `.dsl` files
+and profiles keep it in. Send it in single quotes, so its double quotes need no doubling; the reply is a SCPI
+string, so its double quotes come doubled:
+
+```python
+# /RD falling while A (a Parallel decoder named "A") is 0x2100..0x213F, with a
+# rising edge on channel 3 within 50 ns after it
+query = {
+    "find": "event",
+    "patterns": [[{"channel": 7, "value": "F"}, {"bus": "A", "value": "0x2100..0x213F"}]],
+    "conditions": [{"subject": "event", "patterns": [[{"channel": 3, "value": "R"}]],
+                    "quantifier": "occurs", "window": "start", "from": "1sa", "to": "50ns"}],
+}
+inst.write(":SEARch:QUERy '%s'" % json.dumps(query))
+sample = int(inst.query(":SEARch:NEXT?"))
+query = json.loads(inst.query(":SEARch:QUERy?")[1:-1].replace('""', '"'))
+```
+
+`{"find": "state", ...}` finds stretches where the levels hold, with optional `"min_duration"` and
+`"max_duration"`. A search is checked when it is set (`-224` with the reason), and against the sample rate and
+the captured channels by `:SEARch:NEXT?` (`-221`). `:SEARch:CHANnel<n>` edits the first pattern of the search.
 
 ### Oscilloscope analysis
 
@@ -413,8 +436,11 @@ saved, and applied the way its dialog applies it.
 | Option | | Option | |
 |---|---|---|---|
 | `quickScroll` | bool | `logicSignalLineWidth` | 1..4 |
-| `warnofMultiTrig` | bool, not saved | `logicChannelDivider` | bool |
-| `originalData` | bool | `dsoSplitChannels` | bool |
+| `originalData` | bool | `logicChannelDivider`, `logicSnapVScroll`, `showTimeBar` | bool |
+| `rulerTimeFromStart` | bool | `dsoSplitChannels` | bool |
+| `toolbarIconSize` | 0 (the style's size) or 16..64 | `colorLogicHigh`, `colorLogicLow`, `fillLogicHigh` | bool |
+| `showSamplePoints` | bool | `logicHighColor`, `logicLowColor` | colour `"#rrggbb"` |
+| `cursorDeltaBand`, `cursorBandShade` | bool | `logicFillColor` | colour with alpha `"#aarrggbb"` |
 | `ableSaveLog`, `appendLogMode` | bool | `dsoSignalLineWidth` | 1..4 |
 | `logLevel` | 0..5 | `dsoPersistenceMs` | 0..10000 |
 | `transDecoderDlg` | bool | `remoteTcpEnable`, `remoteBindAny`, `remoteLocalEnable` | bool |
@@ -425,8 +451,19 @@ saved, and applied the way its dialog applies it.
 | `traceHeightFactor` | 0.5..20 | `minDecoderFontWidthPercent`, `maxDecoderFontWidthPercent` | 25..250 |
 | `rulerTimeUnits` | `TIME` or `SAMPles` | `decoderDynamicFontWidth`, `dontAskSaveOnExit` | bool |
 
+A colour takes any form Qt reads, such as `"#ff8000"` or `"orange"`; `:SYSTem:OPTion:INFO?` gives `COLOR`, or
+`COLOR,ALPHA` for one with an alpha channel. The floating measurement setting is `:MEASure:FLOat`.
+
 Changing a `remote…` option restarts the servers once the command has replied; open connections stay open
 unless both servers end up off.
+
+## The control interface
+
+DSView also has a control interface of its own, JSON-RPC on a local socket, for its `dsview-ctl` tool
+(`--control`, `--headless`; see [control-interface.md](control-interface.md)). The two are independent and can
+be on at once, in the same DSView. The control interface works in logic analyzer mode and can run DSView
+without a window; this one covers every mode and every setting, with the window always open, and speaks a
+protocol that lab tools already know.
 
 ## Not available remotely
 

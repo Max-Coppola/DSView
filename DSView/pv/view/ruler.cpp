@@ -28,6 +28,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStyleOption>
+#include <QCursor>
+#include <vector>
 #include "cursor.h"
 #include "view.h"
 #include "viewport.h"
@@ -37,6 +39,7 @@
 #include "../appcontrol.h"
 #include "../config/appconfig.h"
 #include "../ui/fn.h"
+#include "../ui/contrast.h"
 
 
 using namespace std;
@@ -52,7 +55,7 @@ const int Ruler::MinPeriodScale = 10;
 const QString Ruler::SIPrefixes[9] =
 	{"f", "p", "n", QChar(0x03BC), "m", "", "k", "M", "G"};
 const QString Ruler::FreqPrefixes[9] =
-    {"P", "T", "G", "M", "K", "", "", "", ""};
+    {"P", "T", "G", "M", "k", "", "", "", ""};
 const int Ruler::FirstSIPrefixPower = -15;
 const int Ruler::pricision = 2;
 
@@ -92,6 +95,7 @@ Ruler::Ruler(View &parent) :
     _cursor_go_visible(false),
     _cursor_sel_x(-1),
     _grabbed_marker(NULL),
+    _front_label(NULL),
     _hitCursor(false),
     _curs_moved(false)
 {
@@ -108,9 +112,26 @@ QColor Ruler::GetColorByCursorOrder(int order)
     int hsv = CursorHsbColorTable[(order - 1) % CURSOR_HSB_COLOR_TABLE_LENGTH];
     QColor color;
 
-    int b = AppConfig::Instance().IsDarkStyle() ? 200 : 200;
-    color.setHsv(hsv, 200, b, 180);
-    return color;
+    // Translucent, so the waveform shows through; lighter or darker as the
+    // canvas needs, so every cursor stands out from it.
+    color.setHsv(hsv, 200, 200, 180);
+    return ui::legible_on(color, AppConfig::Instance().GetCanvasColor());
+}
+
+QColor Ruler::GetTextColorOn(const QColor &fill, const QColor &background)
+{
+    // The colour seen: fill blended over the background by its alpha.
+    const double a = fill.alphaF();
+    auto channel = [a](double f, double b) {
+        const double c = f * a + b * (1 - a);
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+    };
+    const double l = 0.2126 * channel(fill.redF(), background.redF())
+                   + 0.7152 * channel(fill.greenF(), background.greenF())
+                   + 0.0722 * channel(fill.blueF(), background.blueF());
+
+    // Whichever contrasts more (WCAG contrast ratio).
+    return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? QColor(Qt::black) : QColor(Qt::white);
 }
 
 QString Ruler::format_freq(double period, unsigned int precision)
@@ -143,7 +164,7 @@ QString Ruler::format_freq(double period, unsigned int precision)
 }
 
 QString Ruler::format_time(double t, int prefix,
-    unsigned int precision)
+    unsigned int precision, bool sign)
 { 
     const double multiplier = pow(10.0, -prefix * 3 - FirstSIPrefixPower + 6.0);
 
@@ -161,7 +182,12 @@ QString Ruler::format_time(double t, int prefix,
     char format[15];
     QString units = SIPrefixes[prefix] + "s";
     double v = (t * multiplier) / 1000000.0;
-    if(v >= 0) {
+    // A value that rounds to zero is "+0.00", not "-0.00": the tick at the
+    // trigger is often a hair below zero after the floating point steps.
+    if (fabs(v) < 0.5 * pow(10.0, -(int)precision)) {
+        v = 0.0;
+    }
+    if(v >= 0 && sign) {
         *(b++) = '+';
     }
     sprintf(format, "%%.%df", (int)precision);   
@@ -175,7 +201,7 @@ QString Ruler::format_time(double t)
     return format_time(t, _cur_prefix);
 }
 
-QString Ruler::format_real_time(int64_t delta_index, uint64_t sample_rate)
+QString Ruler::format_real_time(int64_t delta_index, uint64_t sample_rate, bool sign)
 {
     double v1 = (double)std::pow(10, 12) / (double)sample_rate;
     double delta_time_double = v1 * delta_index;
@@ -196,7 +222,23 @@ QString Ruler::format_real_time(int64_t delta_index, uint64_t sample_rate)
         zero++;
     }
 
-    return format_time(delta_time / std::pow(10.0, 12-zero), prefix/3+1, prefix/3*3 > zero ? prefix/3*3 - zero : 0);
+    return format_time(delta_time / std::pow(10.0, 12-zero), prefix/3+1,
+                       prefix/3*3 > zero ? prefix/3*3 - zero : 0, sign);
+}
+
+QString Ruler::format_real_time_fixed(int64_t delta_index, uint64_t sample_rate,
+                                      bool sign, unsigned decimals)
+{
+    const double ps = (double)delta_index * (1e12 / (double)sample_rate);
+    if (ps > (double)INT64_MAX || ps < (double)INT64_MIN)
+        return "INF";
+    if (ps == 0)
+        return "0";
+
+    // The unit whose number has one to three digits before the point.
+    int prefix = (int)floor(log10(fabs(ps))) / 3 + 1;
+    prefix = std::max(1, std::min(prefix, 5));      // ps ... s
+    return format_time(ps / 1e12, prefix, decimals, sign);
 }
 
 QString Ruler::format_real_freq(int64_t delta_index, uint64_t sample_rate)
@@ -205,10 +247,10 @@ QString Ruler::format_real_freq(int64_t delta_index, uint64_t sample_rate)
     return format_freq(delta_period);
 }
 
-QString Ruler::format_samples(int64_t delta_index) {
+QString Ruler::format_samples(int64_t delta_index, bool sign) {
     char buffer[50];
     char *b = buffer;
-    if(delta_index > 0) {
+    if(delta_index > 0 && sign) {
         *(b++) = '+';
     }
     sprintf(b, "%ld", delta_index);
@@ -307,11 +349,22 @@ void Ruler::mousePressEvent(QMouseEvent *event)
 
         if (!_cursor_sel_visible && cursor_list.size()) {
             _view.show_cursors(true);
-            auto i = cursor_list.begin();
 
-            while (i != cursor_list.end()) {
+            // The label drawn on top gets the click first.
+            std::vector<Cursor*> hit_order;
+            for (auto c : cursor_list) {
+                if (c == _front_label)
+                    hit_order.insert(hit_order.begin(), c);
+                else
+                    hit_order.push_back(c);
+            }
+            auto i = hit_order.begin();
+
+            while (i != hit_order.end()) {
                 const QRect cursor_rect((*i)->get_label_rect(rect(), visible));
                 if ((*i)->get_close_rect(cursor_rect).contains(event->pos())) {
+                    if (*i == _front_label)
+                        _front_label = NULL;
                     _view.del_cursor(*i);
 
                     if (cursor_list.empty()) {
@@ -333,6 +386,26 @@ void Ruler::mousePressEvent(QMouseEvent *event)
             }
         }
     }
+}
+
+Cursor* Ruler::cursor_label_at(const QPoint &pos)
+{
+    // In the order a left click hits them: the label drawn on top first.
+    std::vector<Cursor*> hit_order;
+    for (auto c : _view.get_cursorList()) {
+        if (c == _front_label)
+            hit_order.insert(hit_order.begin(), c);
+        else
+            hit_order.push_back(c);
+    }
+
+    for (auto c : hit_order) {
+        bool visible;
+        const QRect r = c->get_label_rect(rect(), visible);
+        if (visible && r.contains(pos))
+            return c;
+    }
+    return NULL;
 }
 
 void Ruler::mouseReleaseEvent(QMouseEvent *event)
@@ -382,8 +455,17 @@ void Ruler::mouseReleaseEvent(QMouseEvent *event)
             else {
                 int overCursor;
                 overCursor = in_cursor_sel_rect(event->pos());
-                if (overCursor > 0) {
+                const int numbered = _view.get_cursorList().size();
+
+                if (overCursor > 0 && overCursor <= numbered) {
                     _view.set_cursor_middle(overCursor - 1);
+                }
+                else if (overCursor > numbered) {
+                    // The search or trigger cursor, after the numbered ones.
+                    auto markers = _view.marker_cursors();
+                    const unsigned int m = overCursor - numbered - 1;
+                    if (m < markers.size())
+                        _view.set_cursor_middle(markers[m].cursor);
                 }
 
                 _cursor_go_visible = false;
@@ -403,6 +485,19 @@ void Ruler::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (event->button() & Qt::RightButton) {
+        // On a cursor's label (logic mode): that cursor's menu, to delete
+        // the data before or after it.
+        Cursor *labelled = NULL;
+        if (!_cursor_sel_visible && !_cursor_go_visible && _view.cursors_shown()
+            && _view.session().get_device()->get_work_mode() == LOGIC)
+            labelled = cursor_label_at(event->pos());
+
+        if (labelled != NULL) {
+            _view.show_cursor_menu(labelled, mapToGlobal(event->pos()));
+            update();
+            return;
+        }
+
         if (!_cursor_sel_visible) {
             if (!_cursor_go_visible) {
                 _cursor_sel_x = event->pos().x();
@@ -435,6 +530,72 @@ void Ruler::mouseReleaseEvent(QMouseEvent *event)
     if (updatedCursor) {
         _view.viewport()->update();
     }
+}
+
+void Ruler::paint_cursor_labels(QPainter &p, unsigned int prefix, bool has_hoff, bool show_samples)
+{
+    const int LabelGap = 2;
+
+    auto &cursor_list = _view.get_cursorList();
+    if (cursor_list.empty()) {
+        _front_label = NULL;
+        return;
+    }
+
+    const QPoint mouse = underMouse() ? mapFromGlobal(QCursor::pos()) : QPoint(-1, -1);
+
+    // Full-size labels first, to find the ones that would overlap.
+    std::vector<std::pair<Cursor*, QRect>> labels;
+    for (auto cursor : cursor_list) {
+        bool visible;
+        cursor->set_label_compact(false);
+        cursor->prepare_label(p, show_samples);
+        const QRect r = cursor->get_label_rect(rect(), visible, has_hoff);
+        if (visible)
+            labels.push_back(std::make_pair(cursor, r));
+    }
+
+    for (size_t i = 0; i < labels.size(); i++) {
+        for (size_t j = i + 1; j < labels.size(); j++) {
+            if (labels[i].second.adjusted(-LabelGap, 0, LabelGap, 0).intersects(labels[j].second)) {
+                labels[i].first->set_label_compact(true);
+                labels[j].first->set_label_compact(true);
+            }
+        }
+    }
+
+    // The label being dragged, or under the mouse, is drawn in full on top.
+    // Once expanded it stays so while the mouse is anywhere on it.
+    Cursor *front = NULL;
+    for (auto &l : labels) {
+        if (l.first == _grabbed_marker)
+            front = l.first;
+    }
+    if (front == NULL && _front_label != NULL) {
+        for (auto &l : labels) {
+            if (l.first == _front_label && l.second.contains(mouse))
+                front = l.first;
+        }
+    }
+    if (front == NULL) {
+        for (auto &l : labels) {
+            bool visible;
+            if (l.first->get_label_rect(rect(), visible, has_hoff).contains(mouse)) {
+                front = l.first;
+                break;
+            }
+        }
+    }
+    _front_label = front;
+    if (front != NULL)
+        front->set_label_compact(false);
+
+    for (auto &l : labels) {
+        if (l.first != front)
+            l.first->paint_label(p, rect(), prefix, has_hoff, show_samples);
+    }
+    if (front != NULL)
+        front->paint_label(p, rect(), prefix, has_hoff, show_samples);
 }
 
 void Ruler::draw_logic_tick_mark(QPainter &p)
@@ -473,10 +634,14 @@ void Ruler::draw_logic_tick_mark(QPainter &p)
     _cur_prefix = prefix;
     assert(prefix < countof(SIPrefixes));
 
-    /* calculate time/samples relative to trigger point */
-    uint64_t trigger_pos = _view.session().get_trigger_pos();
+    /* calculate time/samples relative to the time origin: the trigger, or
+       the capture start (View::time_origin()) */
+    uint64_t trigger_pos = _view.time_origin();
     double trigger_time = (double)trigger_pos / (double)samplerate;
     double time_prep = (double)offset * scale - ((double)trigger_pos / (double)samplerate);
+    // Positions from the capture start have no sign. The labels between two
+    // major ticks, counted from the last one, keep theirs.
+    const bool sign = _view.time_from_trigger();
 //    uint64_t samples_prep = (double)offset * scale * (double)samplerate - trigger_pos;
 
     /* Previously, here the bounding box width of the actual printed time was
@@ -545,8 +710,8 @@ void Ruler::draw_logic_tick_mark(QPainter &p)
             // Draw a major tick
             p.drawText(x, 2 * ValueMargin, 0, text_height,
                 AlignCenter | AlignTop | TextDontClip,
-                isShowSamples ? format_samples(round(t * (double)samplerate))
-                              : format_time(t, prefix));
+                isShowSamples ? format_samples(round(t * (double)samplerate), sign)
+                              : format_time(t, prefix, pricision, sign));
             p.drawLine(QPoint(x, major_tick_y1),
                 QPoint(x, tick_y2));
         }
@@ -556,8 +721,8 @@ void Ruler::draw_logic_tick_mark(QPainter &p)
             if (minor_tick_period / scale > 2 * typical_width)
                 p.drawText(x, 2 * ValueMargin, 0, text_height,
                     AlignCenter | AlignTop | TextDontClip,
-                    isShowSamples ? format_samples(round(t * (double)samplerate))
-                                  : format_time(t, prefix));
+                    isShowSamples ? format_samples(round(t * (double)samplerate), sign)
+                                  : format_time(t, prefix, pricision, sign));
             //else if ((tick_period / scale > width() / 4) && (minor_tick_period / scale > inc_text_width))
             else if (minor_tick_period / scale > 1.1 * inc_text_width ||
                      tick_period / scale > _view.get_view_width())
@@ -574,16 +739,12 @@ void Ruler::draw_logic_tick_mark(QPainter &p)
     } while (x < rect().right());
 
     // Draw the cursors
-    auto &cursor_list = _view.get_cursorList();
     bool bWorkStoped = _view.session().is_stopped_status();
-
-    for (auto cursor : cursor_list)
-    {
-        cursor->paint_label(p, rect(), prefix, bWorkStoped, isShowSamples);
-    }
+    paint_cursor_labels(p, prefix, bWorkStoped, isShowSamples);
 
     if (_view.trig_cursor_shown()) {
-        _view.get_trig_cursor()->paint_fix_label(p, rect(), prefix, 'T', _view.get_trig_cursor()->get_color(), false, isShowSamples);
+        _view.get_trig_cursor()->paint_fix_label(p, rect(), prefix, 'T', _view.get_trig_cursor()->get_color(), false, isShowSamples,
+                                                 2 * ValueMargin + text_height - 1);
     }
     if (_view.search_cursor_shown()) {
         _view.get_search_cursor()->paint_fix_label(p, rect(), prefix, 'S', _view.get_search_cursor()->get_color(), true, isShowSamples);
@@ -688,18 +849,12 @@ void Ruler::draw_osc_tick_mark(QPainter &p)
     } while (x < rect().right());
 
     // Draw the cursors
-    auto &cursor_list = _view.get_cursorList();
-
-    if (!cursor_list.empty()) {
-        bool bWorkStoped = _view.session().is_stopped_status();
-
-        for (auto cursor : cursor_list) {
-            cursor->paint_label(p, rect(), prefix, bWorkStoped, false);
-        }
-    }
+    bool bWorkStoped = _view.session().is_stopped_status();
+    paint_cursor_labels(p, prefix, bWorkStoped, false);
     
     if (_view.trig_cursor_shown()) {
-        _view.get_trig_cursor()->paint_fix_label(p, rect(), prefix, 'T', _view.get_trig_cursor()->get_color(), false, false);
+        _view.get_trig_cursor()->paint_fix_label(p, rect(), prefix, 'T', _view.get_trig_cursor()->get_color(), false, false,
+                                                 2 * ValueMargin + text_height - 1);
     }
     if (_view.search_cursor_shown()) {
         _view.get_search_cursor()->paint_fix_label(p, rect(), prefix, 'S', _view.get_search_cursor()->get_color(), true, false);
@@ -776,6 +931,36 @@ void Ruler::draw_cursor_sel(QPainter &p)
             index++;
         }
     }
+
+    // To go to: the search and trigger cursors, in their colours.
+    if (_cursor_go_visible) {
+        int index = cursor_list.size() + 1;
+        const QColor background = palette().color(backgroundRole());
+
+        for (auto &m : _view.marker_cursors()) {
+            const QRectF cursorRect = get_cursor_sel_rect(index);
+            p.setPen(QPen(Qt::black, 1, Qt::DotLine));
+            p.drawLine(cursorRect.left(), cursorRect.top() + 3,
+                       cursorRect.left(), cursorRect.bottom() - 3);
+            p.setPen(QPen(Qt::NoPen));
+
+            const QColor fill = (in_cursor_sel_rect(pos) == index)
+                                    ? View::Orange : m.cursor->get_color();
+            p.setBrush(fill);
+            p.drawRect(cursorRect);
+            p.setPen(GetTextColorOn(fill, background));
+            p.drawText(cursorRect, Qt::AlignCenter | Qt::AlignVCenter, QString(m.label));
+            index++;
+        }
+    }
+}
+
+int Ruler::cursor_sel_count()
+{
+    int count = _view.get_cursorList().size();
+    if (_cursor_go_visible)
+        count += _view.marker_cursors().size();
+    return count;
 }
 
 int Ruler::in_cursor_sel_rect(QPointF pos)
@@ -783,9 +968,9 @@ int Ruler::in_cursor_sel_rect(QPointF pos)
     if (_cursor_sel_x == -1)
         return -1;
 
-    auto &cursor_list = _view.get_cursorList();
+    const int count = cursor_sel_count();
 
-    for (unsigned int i = 0; i < cursor_list.size() + 1; i++) {
+    for (int i = 0; i < count + 1; i++) {
         const QRectF cursorRect = get_cursor_sel_rect(i);
         if (cursorRect.contains(pos))
             return i;

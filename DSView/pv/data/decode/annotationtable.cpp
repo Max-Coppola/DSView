@@ -35,7 +35,22 @@ static bool compare_ann_index(const Annotation *a, const Annotation *b)
     return a->start_sample() < b->start_sample();
 }
 
+// Quotes a field if it contains the separator, a quote or a line break, so
+// that annotation text can't break the column layout.
+static QString escape_field(const QString &field, const QString &separator)
+{
+    if (field.contains(separator) || field.contains('"')
+        || field.contains('\n') || field.contains('\r'))
+    {
+        QString quoted = field;
+        quoted.replace("\"", "\"\"");
+        return "\"" + quoted + "\"";
+    }
+    return field;
+}
+
 void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTableRow> &rows,
+                            const QString &separator, uint64_t start, uint64_t end,
                             QTextStream &out, std::function<void(int)> progress,
                             volatile bool *cancel)
 {
@@ -43,10 +58,11 @@ void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTab
     std::vector<std::vector<Annotation*>> annotations(row_num);
     std::vector<size_t> read_index(row_num, 0);
     uint64_t total_ann_count = 0;
+    end = std::min(end, stack->sample_count() - 1);
 
     for (size_t i = 0; i < row_num; i++)
     {
-        stack->get_annotation_subset(annotations[i], *rows[i].row, 0, stack->sample_count() - 1);
+        stack->get_annotation_subset(annotations[i], *rows[i].row, start, end);
         total_ann_count += (uint64_t)annotations[i].size();
         std::sort(annotations[i].begin(), annotations[i].end(), compare_ann_index);
     }
@@ -54,11 +70,11 @@ void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTab
     QString title_str;
     for (size_t i = 0; i < row_num; i++) {
         if (i > 0)
-            title_str.append(",");
-        title_str.append(rows[i].title);
+            title_str.append(separator);
+        title_str.append(escape_field(rows[i].title, separator));
     }
 
-    out << QString("%1,%2,%3\n").arg("Id").arg("Time[ns]").arg(title_str);
+    out << "Id" << separator << "Time[ns]" << separator << title_str << "\n";
 
     uint64_t write_row_dex = 0;
     uint64_t write_ann_num = 0;
@@ -86,14 +102,14 @@ void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTab
         for (size_t i = 0; i < row_num; i++)
         {
             if (i > 0)
-                ann_row_str.append(",");
+                ann_row_str.append(separator);
 
             if (read_index[i] >= annotations[i].size())
                 continue;
 
             Annotation *ann = annotations[i].at(read_index[i]);
             if (ann->start_sample() == sample_index){
-                ann_row_str.append(ann->annotations().at(0));
+                ann_row_str.append(escape_field(ann->annotations().at(0), separator));
                 read_index[i]++;
                 write_ann_num++;
             }
@@ -101,10 +117,9 @@ void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTab
 
         write_row_dex++;
 
-        out << QString("%1,%2,%3\n")
-                   .arg(QString::number(write_row_dex))
-                   .arg(QString::number(sample_index * ns_per_sample, 'f', 2))
-                   .arg(ann_row_str);
+        out << QString::number(write_row_dex) << separator
+            << QString::number(sample_index * ns_per_sample, 'f', 2) << separator
+            << ann_row_str << "\n";
 
         if (progress)
             progress((int)(write_ann_num * 100 / total_ann_count));

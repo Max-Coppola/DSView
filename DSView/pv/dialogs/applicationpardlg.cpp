@@ -37,6 +37,18 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QLineEdit>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QWindow>
+#include <QStyle>
+#include <QEvent>
+#include <QPushButton>
+#include <QColorDialog>
+#include <QPixmap>
+#include <QIcon>
+#include <QPainter>
 
 #include "../config/appconfig.h"
 #include "../ui/langresource.h"
@@ -45,6 +57,148 @@
 #include "../ui/dscombobox.h"
 #include "../ui/xspinbox.h"
 #include "../log.h"
+
+namespace
+{
+
+// A scroll area that asks for the full size of its content. A maximum
+// height then makes it scroll instead of growing.
+class ContentSizeScrollArea : public QScrollArea
+{
+public:
+    QSize sizeHint() const override
+    {
+        const int f = 2 * frameWidth();
+        QSize sz = widget()->sizeHint() + QSize(f, f);
+
+        if (sz.height() > maximumHeight()){
+            sz.rwidth() += verticalScrollBar()->sizeHint().width();
+        }
+        return sz;
+    }
+};
+
+// Fits the dialog to the free area of its screen, so that OK and Cancel
+// stay reachable on small or highly scaled screens: the two columns go one
+// under the other when they are wider than the screen, and the scroll area
+// gets shorter when the dialog is taller. This runs on the dialog's show
+// event: the layouts are set up by then, and the dialog is centred on screen
+// afterwards.
+class FitToScreenFilter : public QObject
+{
+public:
+    FitToScreenFilter(QScrollArea *scroll, QBoxLayout *columns, QWidget *screenRef)
+        : _scroll(scroll), _columns(columns), _screenRef(screenRef)
+    {
+    }
+
+    bool eventFilter(QObject *obj, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show && obj->isWidgetType()){
+            fit(static_cast<QWidget*>(obj));
+        }
+        return QObject::eventFilter(obj, event);
+    }
+
+private:
+    void fit(QWidget *dlg)
+    {
+        // The main window's screen. Not QGuiApplication::screenAt(): global
+        // positions are unknown on Wayland.
+        QScreen *screen = NULL;
+        QWidget *top = _screenRef != NULL ? _screenRef->window() : NULL;
+        if (top != NULL && top->windowHandle() != NULL){
+            screen = top->windowHandle()->screen();
+        }
+        if (screen == NULL){
+            screen = QGuiApplication::primaryScreen();
+        }
+        if (screen == NULL){
+            return;
+        }
+
+        // Never more than 80% of the free height: a long page scrolls rather
+        // than filling the screen.
+        int avail = screen->availableGeometry().height() * 8 / 10;
+        if (!dlg->windowFlags().testFlag(Qt::FramelessWindowHint)){
+            // The native title bar is not part of the dialog's height.
+            avail -= dlg->style()->pixelMetric(QStyle::PM_TitleBarHeight, NULL, dlg);
+        }
+        relayout(dlg);
+
+        if (dlg->width() > screen->availableGeometry().width()
+            && _columns->direction() != QBoxLayout::TopToBottom){
+            _columns->setDirection(QBoxLayout::TopToBottom);
+            relayout(dlg);
+        }
+
+        if (dlg->height() <= avail){
+            return;
+        }
+
+        const int other = dlg->height() - _scroll->height();
+        const int minHeight = 4 * _scroll->fontMetrics().height();
+        _scroll->setMaximumHeight(std::max(avail - other, minHeight));
+        relayout(dlg);
+    }
+
+    // Brings the sizes up to date. The dialog sets its fonts just before it
+    // is shown, and the layout requests that follow are only posted, so the
+    // layouts still have sizes from the old fonts here.
+    void relayout(QWidget *dlg)
+    {
+        if (_scroll->widget()->layout() != NULL){
+            _scroll->widget()->layout()->activate();
+        }
+        // The scroll area is not told when its content's size changes.
+        _scroll->updateGeometry();
+
+        for (QWidget *w = _scroll->parentWidget(); w != NULL; w = w->parentWidget()){
+            if (w->layout() != NULL){
+                w->layout()->activate();
+            }
+            if (w == dlg){
+                break;
+            }
+        }
+        dlg->adjustSize();
+    }
+
+    QScrollArea *_scroll;
+    QBoxLayout  *_columns;
+    QWidget     *_screenRef;
+};
+
+// Shows a colour swatch on a button. An icon is used rather than a style
+// sheet so the current theme can't override it.
+void set_color_button(QPushButton *btn, const QColor &color)
+{
+    QPixmap pix(32, 16);
+    pix.fill(Qt::white);
+    {
+        QPainter p(&pix);
+        if (color.alpha() < 255) {
+            for (int y = 0; y < pix.height(); y += 4)
+                for (int x = 0; x < pix.width(); x += 4)
+                    if (((x + y) / 4) % 2)
+                        p.fillRect(x, y, 4, 4, QColor(0xC0, 0xC0, 0xC0));
+        }
+        p.fillRect(pix.rect(), color);
+        p.setPen(QColor(0x80, 0x80, 0x80));
+        p.drawRect(pix.rect().adjusted(0, 0, -1, -1));
+    }
+    btn->setIcon(QIcon(pix));
+    btn->setIconSize(pix.size());
+    btn->setToolTip(color.alpha() < 255 ? color.name(QColor::HexArgb) : color.name());
+    btn->setProperty("color", color);
+}
+
+QColor color_of_button(QPushButton *btn)
+{
+    return btn->property("color").value<QColor>();
+}
+
+} // namespace
 
 namespace pv
 {
@@ -119,14 +273,20 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     DSDialog dlg(parent, true, true);
     dlg.setTitle(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DISPLAY_OPTIONS), "Display options"));
 
-    // Two columns: the logic analyzer group on the left, the rest on the
-    // right, so the dialog fits on small screens.
-    QVBoxLayout *leftLay = new QVBoxLayout();
-    leftLay->setContentsMargins(0,0,0,0);
-    leftLay->setSpacing(8);
-    QVBoxLayout *rightLay = new QVBoxLayout();
-    rightLay->setContentsMargins(0,0,0,0);
-    rightLay->setSpacing(8);
+    // Two columns: the logic analyzer on the left, the other groups on the
+    // right. FitToScreenFilter puts them one under the other on a narrow
+    // screen.
+    QVBoxLayout *leftCol = new QVBoxLayout();
+    QVBoxLayout *rightCol = new QVBoxLayout();
+    for (QVBoxLayout *col : {leftCol, rightCol}){
+        col->setContentsMargins(0,0,0,0);
+        col->setSpacing(8);
+    }
+    QBoxLayout *lay = new QBoxLayout(QBoxLayout::LeftToRight);
+    lay->setContentsMargins(0,10,0,20);
+    lay->setSpacing(8);
+    lay->addLayout(leftCol);
+    lay->addLayout(rightCol);
 
     //show config
     AppConfig &app = AppConfig::Instance(); 
@@ -149,6 +309,12 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     QCheckBox *ck_channelDivider = new QCheckBox();
     ck_channelDivider->setChecked(app.appOptions.logicChannelDivider);
 
+    QCheckBox *ck_timeBar = new QCheckBox();
+    ck_timeBar->setChecked(app.appOptions.showTimeBar);
+
+    QCheckBox *ck_snapVScroll = new QCheckBox();
+    ck_snapVScroll->setChecked(app.appOptions.logicSnapVScroll);
+
     QHBoxLayout *hl_verticalScrollAction = new QHBoxLayout();
     QButtonGroup *bg_verticalScrollAction = new QButtonGroup();
     QRadioButton *rb_zoom = new QRadioButton(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_VERTICAL_SCROLL_ACTION_SMOOTH_ZOOM), "Zoom"));
@@ -168,6 +334,20 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     QComboBox *ftCbSize = new DsComboBox();
     ftCbSize->setFixedWidth(50);
     bind_font_size_list(ftCbSize, app.appOptions.fontSize);
+
+    // Toolbar icon size in px, 0 = the style's default.
+    QComboBox *cbIconSize = new DsComboBox();
+    cbIconSize->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    cbIconSize->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_ICON_SIZE_AUTO), "Automatic"), 0);
+    for (int size : {24, 32, 40, 48}){
+        cbIconSize->addItem(QString("%1 px").arg(size), size);
+    }
+    if (cbIconSize->findData(app.appOptions.toolbarIconSize) < 0){
+        // A size set in the config file by hand.
+        cbIconSize->addItem(QString("%1 px").arg(app.appOptions.toolbarIconSize),
+                            app.appOptions.toolbarIconSize);
+    }
+    cbIconSize->setCurrentIndex(cbIconSize->findData(app.appOptions.toolbarIconSize));
    
     QHBoxLayout *hl_units = new QHBoxLayout();
     QButtonGroup *bg_timeUnit = new QButtonGroup();
@@ -183,6 +363,18 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     hl_units->addWidget(rb_timeUnitTime);
     hl_units->addWidget(rb_timeUnitSamples);
 
+    // Where the ruler and the cursor positions count from.
+    QHBoxLayout *hl_origin = new QHBoxLayout();
+    QButtonGroup *bg_timeOrigin = new QButtonGroup();
+    QRadioButton *rb_originTrigger = new QRadioButton(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME_ORIGIN_TRIGGER), "Trigger"));
+    QRadioButton *rb_originStart = new QRadioButton(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME_ORIGIN_START), "Capture start"));
+    rb_originTrigger->setChecked(!app.appOptions.rulerTimeFromStart);
+    rb_originStart->setChecked(app.appOptions.rulerTimeFromStart);
+    bg_timeOrigin->addButton(rb_originTrigger);
+    bg_timeOrigin->addButton(rb_originStart);
+    hl_origin->addWidget(rb_originTrigger);
+    hl_origin->addWidget(rb_originStart);
+
     bool fontWidthEnabled = app.appOptions.decoderDynamicFontWidth;
     QCheckBox *ck_decoderDynamicFontWidth = new QCheckBox();
     ck_decoderDynamicFontWidth->setChecked(fontWidthEnabled);
@@ -195,13 +387,36 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     spinBox_lineWidth->setValue(app.appOptions.logicSignalLineWidth);
     spinBox_lineWidth->setSuffix(" px");
 
-    QDoubleSpinBox *spinBox_dsoLineWidth = new QDoubleSpinBox();
+    QDoubleSpinBox *spinBox_dsoLineWidth = new XDoubleSpinBox();
     spinBox_dsoLineWidth->setDecimals(1);
     spinBox_dsoLineWidth->setSingleStep(0.5);
     spinBox_dsoLineWidth->setMinimum(1.0);
     spinBox_dsoLineWidth->setMaximum(4.0);
     spinBox_dsoLineWidth->setValue(app.appOptions.dsoSignalLineWidth);
     spinBox_dsoLineWidth->setSuffix(" px");
+
+    // Logic trace colours
+    QCheckBox *ck_colorLogicHigh = new QCheckBox();
+    ck_colorLogicHigh->setChecked(app.appOptions.colorLogicHigh);
+    QCheckBox *ck_colorLogicLow = new QCheckBox();
+    ck_colorLogicLow->setChecked(app.appOptions.colorLogicLow);
+
+    QPushButton *bt_highColor = new QPushButton();
+    QPushButton *bt_lowColor = new QPushButton();
+    QCheckBox *ck_fillLogicHigh = new QCheckBox();
+    ck_fillLogicHigh->setChecked(app.appOptions.fillLogicHigh);
+    QPushButton *bt_fillColor = new QPushButton();
+    set_color_button(bt_fillColor, app.appOptions.logicFillColor);
+    QPushButton *bt_resetColors = new QPushButton(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_RESET_COLORS), "Reset colors"));
+    set_color_button(bt_highColor, app.appOptions.logicHighColor);
+    set_color_button(bt_lowColor, app.appOptions.logicLowColor);
+
+    QCheckBox *ck_showSamplePoints = new QCheckBox();
+    ck_showSamplePoints->setChecked(app.appOptions.showSamplePoints);
+    QCheckBox *ck_cursorDeltaBand = new QCheckBox();
+    ck_cursorDeltaBand->setChecked(app.appOptions.cursorDeltaBand);
+    QCheckBox *ck_cursorBandShade = new QCheckBox();
+    ck_cursorBandShade->setChecked(app.appOptions.cursorBandShade);
 
     QSpinBox *spinBox_dsoPersistence = new XSpinBox();
     spinBox_dsoPersistence->setRange(0, 10000);
@@ -319,33 +534,94 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     logicLay->addWidget(ck_quickScroll, 0, 1, Qt::AlignRight);
     logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_USE_ABORT_DATA_REPEAT), "Used abort data")), 1, 0, Qt::AlignLeft); 
     logicLay->addWidget(ck_abortData, 1, 1, Qt::AlignRight);
-    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_AUTO_SCROLL_LATEAST_DATA), "Auto scoll latest")), 2, 0, Qt::AlignLeft); 
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_AUTO_SCROLL_LATEAST_DATA), "Auto scroll to latest data")), 2, 0, Qt::AlignLeft); 
     logicLay->addWidget(ck_autoScrollLatestData, 2, 1, Qt::AlignRight);
     logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_VERTICAL_SCROLL_ACTION), "Vertical Scroll Action")), 3, 0, Qt::AlignLeft);
     logicLay->addLayout(hl_verticalScrollAction, 3, 1, Qt::AlignRight);
-    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_RULER_UNITS), "Ruler / Cursor units")), 4, 0, Qt::AlignLeft);
-    logicLay->addLayout(hl_units, 4, 1, Qt::AlignRight);
-    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SIGNAL_LINE_WIDTH), "Signal line width")), 5, 0, Qt::AlignLeft);
-    logicLay->addWidget(spinBox_lineWidth, 5, 1, Qt::AlignRight);
-    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL_DIVIDER), "Channel divider line")), 6, 0, Qt::AlignLeft);
-    logicLay->addWidget(ck_channelDivider, 6, 1, Qt::AlignRight);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SNAP_VSCROLL), "Snap scrolling to channels")), 4, 0, Qt::AlignLeft);
+    logicLay->addWidget(ck_snapVScroll, 4, 1, Qt::AlignRight);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_RULER_UNITS), "Ruler / Cursor units")), 5, 0, Qt::AlignLeft);
+    logicLay->addLayout(hl_units, 5, 1, Qt::AlignRight);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME_ORIGIN), "Count time from")), 6, 0, Qt::AlignLeft);
+    logicLay->addLayout(hl_origin, 6, 1, Qt::AlignRight);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SIGNAL_LINE_WIDTH), "Signal line width")), 7, 0, Qt::AlignLeft);
+    logicLay->addWidget(spinBox_lineWidth, 7, 1, Qt::AlignRight);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL_DIVIDER), "Channel divider line")), 8, 0, Qt::AlignLeft);
+    logicLay->addWidget(ck_channelDivider, 8, 1, Qt::AlignRight);
 
     // Add sliders to logic layout
-    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DECODER_DYNAMIC_FONT_WIDTH), "Decoder adaptive font width")), 7, 0, Qt::AlignLeft);
-    logicLay->addWidget(ck_decoderDynamicFontWidth, 7, 1, Qt::AlignRight);
-    logicLay->addWidget(label_minFontWidth, 8, 0, Qt::AlignLeft);
-    logicLay->addWidget(spinBox_minFontWidth, 8, 1, Qt::AlignRight);
-    logicLay->addWidget(slider_minFontWidth, 9, 0, Qt::AlignJustify);
-    logicLay->addWidget(label_minSample, 9, 1, Qt::AlignCenter);
-    logicLay->addWidget(label_maxFontWidth, 10, 0, Qt::AlignLeft);
-    logicLay->addWidget(spinBox_maxFontWidth, 10, 1, Qt::AlignRight);
-    logicLay->addWidget(slider_maxFontWidth, 11, 0, Qt::AlignJustify);
-    logicLay->addWidget(label_maxSample, 11, 1, Qt::AlignCenter);
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME_BAR), "Time bar (whole capture, above the ruler)")), 9, 0, Qt::AlignLeft);
+    logicLay->addWidget(ck_timeBar, 9, 1, Qt::AlignRight);
+
+    logicLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DECODER_DYNAMIC_FONT_WIDTH), "Decoder adaptive font width")), 10, 0, Qt::AlignLeft);
+    logicLay->addWidget(ck_decoderDynamicFontWidth, 10, 1, Qt::AlignRight);
+    logicLay->addWidget(label_minFontWidth, 11, 0, Qt::AlignLeft);
+    logicLay->addWidget(spinBox_minFontWidth, 11, 1, Qt::AlignRight);
+    logicLay->addWidget(slider_minFontWidth, 12, 0, Qt::AlignJustify);
+    logicLay->addWidget(label_minSample, 12, 1, Qt::AlignCenter);
+    logicLay->addWidget(label_maxFontWidth, 13, 0, Qt::AlignLeft);
+    logicLay->addWidget(spinBox_maxFontWidth, 13, 1, Qt::AlignRight);
+    logicLay->addWidget(slider_maxFontWidth, 14, 0, Qt::AlignJustify);
+    logicLay->addWidget(label_maxSample, 14, 1, Qt::AlignCenter);
     logicLay->setColumnMinimumWidth(1, wfm.horizontalAdvance("Example")
         + logicLay->contentsMargins().left()
         + logicLay->contentsMargins().right()
         + 1 );
-    leftLay->addWidget(logicGroup);
+    leftCol->addWidget(logicGroup);
+
+    // Logic trace colours group
+    QGroupBox *colorGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_LOGIC_COLORS), "Logic trace colors"));
+    QGridLayout *colorLay = new QGridLayout();
+    colorLay->setContentsMargins(10,15,15,10);
+    colorLay->setAlignment(Qt::AlignTop);
+    colorLay->setColumnStretch(0, 1);
+    colorGroup->setLayout(colorLay);
+    const QString highTitle = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HIGH_LEVEL_COLOR), "High level color");
+    const QString lowTitle = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_LOW_LEVEL_COLOR), "Low level color");
+    const QString fillTitle = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FILL_COLOR), "Fill color");
+
+    // One row per colour: the swatch, then the switch that turns it on.
+    auto add_color_row = [colorLay](int row, const QString &title, QPushButton *btn, QCheckBox *ck) {
+        QHBoxLayout *hl = new QHBoxLayout();
+        hl->setContentsMargins(0,0,0,0);
+        hl->addWidget(btn);
+        hl->addWidget(ck);
+        colorLay->addWidget(new QLabel(title), row, 0, Qt::AlignLeft);
+        colorLay->addLayout(hl, row, 1, Qt::AlignRight);
+    };
+    add_color_row(0, highTitle, bt_highColor, ck_colorLogicHigh);
+    add_color_row(1, lowTitle, bt_lowColor, ck_colorLogicLow);
+    add_color_row(2, L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FILL_LOGIC_HIGH), "Shade high levels"), bt_fillColor, ck_fillLogicHigh);
+    colorLay->addWidget(bt_resetColors, 3, 0, 1, 2, Qt::AlignRight);
+    rightCol->addWidget(colorGroup);
+
+    auto pick_color = [&dlg](QPushButton *btn, const QString &title, bool alpha = false) {
+        QColorDialog::ColorDialogOptions options;
+        if (alpha)
+            options |= QColorDialog::ShowAlphaChannel;
+        QColor c = QColorDialog::getColor(color_of_button(btn), &dlg, title, options);
+        if (c.isValid())
+            set_color_button(btn, c);
+        return c.isValid();
+    };
+    // Picking a colour turns it on.
+    QObject::connect(bt_highColor, &QPushButton::clicked, [=]() {
+        if (pick_color(bt_highColor, highTitle))
+            ck_colorLogicHigh->setChecked(true);
+    });
+    QObject::connect(bt_lowColor, &QPushButton::clicked, [=]() {
+        if (pick_color(bt_lowColor, lowTitle))
+            ck_colorLogicLow->setChecked(true);
+    });
+    QObject::connect(bt_fillColor, &QPushButton::clicked, [=]() {
+        if (pick_color(bt_fillColor, fillTitle, true))
+            ck_fillLogicHigh->setChecked(true);
+    });
+    QObject::connect(bt_resetColors, &QPushButton::clicked, [=]() {
+        set_color_button(bt_highColor, DEFAULT_LOGIC_HIGH_COLOR);
+        set_color_button(bt_lowColor, DEFAULT_LOGIC_LOW_COLOR);
+        set_color_button(bt_fillColor, DEFAULT_LOGIC_FILL_COLOR);
+    });
 
     //Scope group
     QGroupBox *dsoGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_DSO), "Scope"));
@@ -354,13 +630,13 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     dsoLay->setAlignment(Qt::AlignTop);
     dsoLay->setColumnStretch(0, 1);
     dsoGroup->setLayout(dsoLay);
-    dsoLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TRIG_DISPLAY_MIDDLE), "Tig pos in middle")), 0, 0, Qt::AlignLeft);
+    dsoLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TRIG_DISPLAY_MIDDLE), "Show trigger position in the middle")), 0, 0, Qt::AlignLeft);
     dsoLay->addWidget(ck_trigInMid, 0, 1, Qt::AlignRight);
     dsoLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SIGNAL_LINE_WIDTH), "Signal line width")), 1, 0, Qt::AlignLeft);
     dsoLay->addWidget(spinBox_dsoLineWidth, 1, 1, Qt::AlignRight);
     dsoLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DSO_PERSISTENCE), "Persistence (fade-out time)")), 2, 0, Qt::AlignLeft);
     dsoLay->addWidget(spinBox_dsoPersistence, 2, 1, Qt::AlignRight);
-    rightLay->addWidget(dsoGroup);
+    rightCol->addWidget(dsoGroup);
 
     //UI
     QGroupBox *uiGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_UI), "UI"));
@@ -373,11 +649,13 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     uiLay->addWidget(ck_profileBar, 0, 1, Qt::AlignRight);
     uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FONT_SIZE), "Font size")), 1, 0, Qt::AlignLeft);
     uiLay->addWidget(ftCbSize, 1, 1, Qt::AlignRight);
-    uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DISPLAY_ANTIALIAS), "Antialiasing")), 2, 0, Qt::AlignLeft);
-    uiLay->addWidget(ck_antialias, 2, 1, Qt::AlignRight);
-    uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DONT_ASK_SAVE_ON_EXIT), "Do not ask to save captured data")), 3, 0, Qt::AlignLeft);
-    uiLay->addWidget(ck_dontAskSaveOnExit, 3, 1, Qt::AlignRight);
-    rightLay->addWidget(uiGroup);
+    uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TOOLBAR_ICON_SIZE), "Toolbar icon size")), 2, 0, Qt::AlignLeft);
+    uiLay->addWidget(cbIconSize, 2, 1, Qt::AlignRight);
+    uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DISPLAY_ANTIALIAS), "Antialiasing")), 3, 0, Qt::AlignLeft);
+    uiLay->addWidget(ck_antialias, 3, 1, Qt::AlignRight);
+    uiLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DONT_ASK_SAVE_ON_EXIT), "Do not ask to save captured data")), 4, 0, Qt::AlignLeft);
+    uiLay->addWidget(ck_dontAskSaveOnExit, 4, 1, Qt::AlignRight);
+    rightCol->addWidget(uiGroup);
 
     //Remote control
     QCheckBox *ck_remoteTcp = new QCheckBox();
@@ -416,16 +694,39 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
     remoteLay->addWidget(edit_remoteLocalName, 4, 1, Qt::AlignRight);
     remoteLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_REMOTE_MAX_BLOCK), "Largest data transfer")), 5, 0, Qt::AlignLeft);
     remoteLay->addWidget(spinBox_remoteMaxBlock, 5, 1, Qt::AlignRight);
-    rightLay->addWidget(remoteGroup);
+    rightCol->addWidget(remoteGroup);
 
-    leftLay->addStretch(1);
-    rightLay->addStretch(1);
-    QHBoxLayout *columns = new QHBoxLayout();
-    columns->setContentsMargins(0,10,0,20);
-    columns->setSpacing(8);
-    columns->addLayout(leftLay);
-    columns->addLayout(rightLay);
-    dlg.layout()->addLayout(columns);
+    // A column shorter than the other keeps its groups at the top.
+    leftCol->addStretch(1);
+    rightCol->addStretch(1);
+
+    // Waveform view group: aids drawn over the traces
+    QGroupBox *viewGroup = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_GROUP_WAVEFORM_VIEW), "Waveform view"));
+    QGridLayout *viewLay = new QGridLayout();
+    viewLay->setContentsMargins(10,15,15,10);
+    viewLay->setAlignment(Qt::AlignTop);
+    viewLay->setColumnStretch(0, 1);
+    viewGroup->setLayout(viewLay);
+    viewLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SHOW_SAMPLE_POINTS), "Show sample points when zoomed in")), 0, 0, Qt::AlignLeft);
+    viewLay->addWidget(ck_showSamplePoints, 0, 1, Qt::AlignRight);
+    viewLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CURSOR_DELTA_BAND), "Time between cursors (1-2, 3-4, ...)")), 1, 0, Qt::AlignLeft);
+    viewLay->addWidget(ck_cursorDeltaBand, 1, 1, Qt::AlignRight);
+    viewLay->addWidget(new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CURSOR_BAND_SHADE), "Shade area between cursors")), 2, 0, Qt::AlignLeft);
+    viewLay->addWidget(ck_cursorBandShade, 2, 1, Qt::AlignRight);
+    lay->addWidget(viewGroup);
+
+    // The groups scroll when the dialog would not fit on the screen.
+    QWidget *content = new QWidget();
+    content->setLayout(lay);
+    ContentSizeScrollArea *scroll = new ContentSizeScrollArea();
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(content);
+    FitToScreenFilter fitFilter(scroll, lay, parent);
+    dlg.installEventFilter(&fitFilter);
+
+    dlg.layout()->addWidget(scroll);
     dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);
     // prevent dlg.exec()'s implicit font update from resetting preview font stretches
     label_minSample->setObjectName("__LOCKED_FONT_MINSAMPLE");
@@ -460,6 +761,10 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
             app.appOptions.fontSize = fSize;
             bFontChanged = true;
         }
+        if (app.appOptions.toolbarIconSize != cbIconSize->currentData().toInt()){
+            app.appOptions.toolbarIconSize = cbIconSize->currentData().toInt();
+            bAppChanged = true;
+        }
         if (app.appOptions.autoScrollLatestData != ck_autoScrollLatestData->isChecked()){
             app.appOptions.autoScrollLatestData = ck_autoScrollLatestData->isChecked();
             bAppChanged = true;
@@ -470,6 +775,10 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
         }
         if (app.appOptions.rulerTimeUnits != (rb_timeUnitTime->isChecked() ? RULER_UNIT_TIME : RULER_UNIT_SAMPLES)){
             app.appOptions.rulerTimeUnits = (rb_timeUnitTime->isChecked() ? RULER_UNIT_TIME : RULER_UNIT_SAMPLES);
+            bAppChanged = true;
+        }
+        if (app.appOptions.rulerTimeFromStart != rb_originStart->isChecked()){
+            app.appOptions.rulerTimeFromStart = rb_originStart->isChecked();
             bAppChanged = true;
         }
         if (app.appOptions.antialias != ck_antialias->isChecked()){
@@ -506,6 +815,50 @@ bool ApplicationParamDlg::ShowDlg(QWidget *parent)
         }
         if (app.appOptions.logicChannelDivider != ck_channelDivider->isChecked()) {
             app.appOptions.logicChannelDivider = ck_channelDivider->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.showTimeBar != ck_timeBar->isChecked()) {
+            app.appOptions.showTimeBar = ck_timeBar->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.logicSnapVScroll != ck_snapVScroll->isChecked()) {
+            app.appOptions.logicSnapVScroll = ck_snapVScroll->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.colorLogicHigh != ck_colorLogicHigh->isChecked()) {
+            app.appOptions.colorLogicHigh = ck_colorLogicHigh->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.colorLogicLow != ck_colorLogicLow->isChecked()) {
+            app.appOptions.colorLogicLow = ck_colorLogicLow->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.logicHighColor != color_of_button(bt_highColor)) {
+            app.appOptions.logicHighColor = color_of_button(bt_highColor);
+            bAppChanged = true;
+        }
+        if (app.appOptions.logicLowColor != color_of_button(bt_lowColor)) {
+            app.appOptions.logicLowColor = color_of_button(bt_lowColor);
+            bAppChanged = true;
+        }
+        if (app.appOptions.fillLogicHigh != ck_fillLogicHigh->isChecked()) {
+            app.appOptions.fillLogicHigh = ck_fillLogicHigh->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.logicFillColor != color_of_button(bt_fillColor)) {
+            app.appOptions.logicFillColor = color_of_button(bt_fillColor);
+            bAppChanged = true;
+        }
+        if (app.appOptions.showSamplePoints != ck_showSamplePoints->isChecked()) {
+            app.appOptions.showSamplePoints = ck_showSamplePoints->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.cursorDeltaBand != ck_cursorDeltaBand->isChecked()) {
+            app.appOptions.cursorDeltaBand = ck_cursorDeltaBand->isChecked();
+            bAppChanged = true;
+        }
+        if (app.appOptions.cursorBandShade != ck_cursorBandShade->isChecked()) {
+            app.appOptions.cursorBandShade = ck_cursorBandShade->isChecked();
             bAppChanged = true;
         }
         bool bRemoteChanged = false;

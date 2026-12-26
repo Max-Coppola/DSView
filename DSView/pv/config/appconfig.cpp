@@ -107,12 +107,23 @@ static void setFiled(const char *key, QSettings &st, float f)
     st.setValue(key, f);
 }
 
+static void getFiled(const char *key, QSettings &st, QColor &f, const QColor &dv)
+{
+    f = QColor(st.value(key, "").toString());
+    if (!f.isValid())
+        f = dv;
+}
+
+static void setFiled(const char *key, QSettings &st, const QColor &f)
+{
+    st.setValue(key, f.name(QColor::HexArgb));
+}
+
 ///------ app
 static void _loadApp(AppOptions &o, QSettings &st)
 {
     st.beginGroup("Application");
     getFiled("quickScroll", st, o.quickScroll, true);
-    getFiled("warnofMultiTrig", st, o.warnofMultiTrig, true);
     getFiled("originalData", st, o.originalData, false);
     getFiled("ableSaveLog", st, o.ableSaveLog, false);
     getFiled("appendLogMode", st, o.appendLogMode, false);
@@ -127,6 +138,7 @@ static void _loadApp(AppOptions &o, QSettings &st)
     getFiled("traceHeightFactor", st, o.traceHeightFactor, 1.0);
     getFiled("version", st, o.version, 1);
     getFiled("rulerTimeUnits", st, o.rulerTimeUnits, "Time");
+    getFiled("rulerTimeFromStart", st, o.rulerTimeFromStart, false);
     getFiled("antialias", st, o.antialias, true);
     getFiled("decoderDynamicFontWidth", st, o.decoderDynamicFontWidth, false);
     getFiled("maxDecoderFontWidthPercent", st, o.maxDecoderFontWidthPercent, 125);
@@ -134,9 +146,22 @@ static void _loadApp(AppOptions &o, QSettings &st)
     getFiled("dontAskSaveOnExit", st, o.dontAskSaveOnExit, false);
     getFiled("logicSignalLineWidth", st, o.logicSignalLineWidth, 1.0f);
     getFiled("logicChannelDivider", st, o.logicChannelDivider, true);
+    getFiled("logicSnapVScroll", st, o.logicSnapVScroll, true);
     getFiled("dsoSplitChannels", st, o.dsoSplitChannels, false);
     getFiled("dsoSignalLineWidth", st, o.dsoSignalLineWidth, 1.0f);
     getFiled("dsoPersistenceMs", st, o.dsoPersistenceMs, 0);
+    getFiled("toolbarIconSize", st, o.toolbarIconSize, DefaultToolbarIconSize);
+    getFiled("colorLogicHigh", st, o.colorLogicHigh, false);
+    getFiled("colorLogicLow", st, o.colorLogicLow, false);
+    getFiled("logicHighColor", st, o.logicHighColor, DEFAULT_LOGIC_HIGH_COLOR);
+    getFiled("logicLowColor", st, o.logicLowColor, DEFAULT_LOGIC_LOW_COLOR);
+    getFiled("fillLogicHigh", st, o.fillLogicHigh, false);
+    getFiled("logicFillColor", st, o.logicFillColor, DEFAULT_LOGIC_FILL_COLOR);
+    getFiled("showSamplePoints", st, o.showSamplePoints, true);
+    getFiled("cursorDeltaBand", st, o.cursorDeltaBand, true);
+    getFiled("cursorBandShade", st, o.cursorBandShade, true);
+    getFiled("floatingMeasure", st, o.floatingMeasure, true);
+    getFiled("timeBar", st, o.showTimeBar, true);
     getFiled("remoteTcpEnable", st, o.remoteTcpEnable, false);
     getFiled("remoteTcpPort", st, o.remoteTcpPort, 5025);
     getFiled("remoteBindAny", st, o.remoteBindAny, false);
@@ -144,7 +169,6 @@ static void _loadApp(AppOptions &o, QSettings &st)
     getFiled("remoteLocalName", st, o.remoteLocalName, "");
     getFiled("remoteMaxBlockMB", st, o.remoteMaxBlockMB, 64);
 
-    o.warnofMultiTrig = true;
 
     QString fmt;
     getFiled("protocalFormats", st, fmt, "");
@@ -164,6 +188,12 @@ static void _loadApp(AppOptions &o, QSettings &st)
     if (o.traceHeightFactor < 0.1 || o.traceHeightFactor > 20.0)
     {
         o.traceHeightFactor = 1.0;
+    }
+
+    if (o.toolbarIconSize != 0
+        && (o.toolbarIconSize < MinToolbarIconSize || o.toolbarIconSize > MaxToolbarIconSize))
+    {
+        o.toolbarIconSize = DefaultToolbarIconSize;
     }
 
     if (o.logicSignalLineWidth < 1.0f || o.logicSignalLineWidth > 4.0f)
@@ -198,7 +228,6 @@ static void _saveApp(AppOptions &o, QSettings &st)
 {
     st.beginGroup("Application");
     setFiled("quickScroll", st, o.quickScroll);
-    setFiled("warnofMultiTrig", st, o.warnofMultiTrig);
     setFiled("originalData", st, o.originalData);
     setFiled("ableSaveLog", st, o.ableSaveLog);
     setFiled("appendLogMode", st, o.appendLogMode);
@@ -213,6 +242,7 @@ static void _saveApp(AppOptions &o, QSettings &st)
     setFiled("traceHeightFactor", st, o.traceHeightFactor);
     setFiled("version", st, APP_CONFIG_VERSION);
     setFiled("rulerTimeUnits", st, o.rulerTimeUnits);
+    setFiled("rulerTimeFromStart", st, o.rulerTimeFromStart);
     setFiled("antialias", st, o.antialias);
     setFiled("decoderDynamicFontWidth", st, o.decoderDynamicFontWidth);
     setFiled("maxDecoderFontWidthPercent", st, o.maxDecoderFontWidthPercent);
@@ -220,9 +250,22 @@ static void _saveApp(AppOptions &o, QSettings &st)
     setFiled("dontAskSaveOnExit", st, o.dontAskSaveOnExit);
     setFiled("logicSignalLineWidth", st, o.logicSignalLineWidth);
     setFiled("logicChannelDivider", st, o.logicChannelDivider);
+    setFiled("logicSnapVScroll", st, o.logicSnapVScroll);
     setFiled("dsoSplitChannels", st, o.dsoSplitChannels);
     setFiled("dsoSignalLineWidth", st, o.dsoSignalLineWidth);
     setFiled("dsoPersistenceMs", st, o.dsoPersistenceMs);
+    setFiled("toolbarIconSize", st, o.toolbarIconSize);
+    setFiled("colorLogicHigh", st, o.colorLogicHigh);
+    setFiled("colorLogicLow", st, o.colorLogicLow);
+    setFiled("logicHighColor", st, o.logicHighColor);
+    setFiled("logicLowColor", st, o.logicLowColor);
+    setFiled("fillLogicHigh", st, o.fillLogicHigh);
+    setFiled("logicFillColor", st, o.logicFillColor);
+    setFiled("showSamplePoints", st, o.showSamplePoints);
+    setFiled("cursorDeltaBand", st, o.cursorDeltaBand);
+    setFiled("cursorBandShade", st, o.cursorBandShade);
+    setFiled("floatingMeasure", st, o.floatingMeasure);
+    setFiled("timeBar", st, o.showTimeBar);
     setFiled("remoteTcpEnable", st, o.remoteTcpEnable);
     setFiled("remoteTcpPort", st, o.remoteTcpPort);
     setFiled("remoteBindAny", st, o.remoteBindAny);
@@ -330,6 +373,7 @@ static void _loadHistory(UserHistory &o, QSettings &st)
     getFiled("openDir", st, o.openDir, "");
     getFiled("protocolExportPath", st, o.protocolExportPath, "");
     getFiled("exportFormat", st, o.exportFormat, "");
+    getFiled("protocolExportSeparator", st, o.protocolExportSeparator, ",");
     getFiled("showDriverHint", st, o.showDriverHint, true);
     st.endGroup();
 }
@@ -345,6 +389,7 @@ static void _saveHistory(UserHistory &o, QSettings &st)
     setFiled("openDir", st, o.openDir);
     setFiled("protocolExportPath", st, o.protocolExportPath);
     setFiled("exportFormat", st, o.exportFormat);
+    setFiled("protocolExportSeparator", st, o.protocolExportSeparator);
     setFiled("showDriverHint", st, o.showDriverHint);
     st.endGroup();
 }
@@ -525,6 +570,11 @@ bool AppConfig::IsDarkStyle()
     return false;
 }
 
+QColor AppConfig::GetCanvasColor()
+{
+    return GetStyleColor();
+}
+
 QColor AppConfig::GetStyleColor()
 {
     if (frameOptions.style == THEME_STYLE_FRAPPE){
@@ -534,7 +584,7 @@ QColor AppConfig::GetStyleColor()
         return QColor(0xef, 0xf1, 0xf5); // Catppuccin Latte "Base"
     }
     else if (IsDarkStyle()){
-        return QColor(38, 38, 38);
+        return QColor(0x1f, 0x1f, 0x1f); // dark.qss surface
     }
     else{
         return QColor(248, 248, 248);

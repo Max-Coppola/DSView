@@ -41,6 +41,11 @@
 #define RULER_UNIT_SAMPLES "Samples"
 #define RULER_UNIT_TIME    "Time"
 
+// Range of AppOptions::toolbarIconSize; 0 means the style's default.
+#define MinToolbarIconSize     16
+#define MaxToolbarIconSize     64
+#define DefaultToolbarIconSize 40
+
 //--------------------api---
 QString GetIconPath();
 QString GetAppDataDir();
@@ -63,11 +68,15 @@ public:
 #define APP_CONFIG_VERSION  3
 #define NO_POINT_VALUE  -10000
 
+// Default colours for logic trace levels.
+#define DEFAULT_LOGIC_HIGH_COLOR  QColor(0x00, 0xC0, 0x00)
+#define DEFAULT_LOGIC_LOW_COLOR   QColor(0x7E, 0x7E, 0x7E)
+#define DEFAULT_LOGIC_FILL_COLOR  QColor(0x80, 0x80, 0x80, 0x40)
+
 struct AppOptions
 {   
     int   version;
     bool  quickScroll;
-    bool  warnofMultiTrig;
     bool  originalData;
     bool  ableSaveLog;
     bool  appendLogMode;
@@ -81,6 +90,7 @@ struct AppOptions
     float fontSize;
     float traceHeightFactor;
     QString rulerTimeUnits;
+    bool rulerTimeFromStart; // logic: times count from the capture start, not the trigger
     bool antialias;
     int minDecoderFontWidthPercent;
     int maxDecoderFontWidthPercent;
@@ -88,9 +98,22 @@ struct AppOptions
     bool dontAskSaveOnExit;
     float logicSignalLineWidth;
     bool logicChannelDivider;
+    bool logicSnapVScroll;  // snap to trace tops when the scroll bar is released
     bool dsoSplitChannels;
     float dsoSignalLineWidth;
+    int   toolbarIconSize; // in px, 0 = the style's default
     int dsoPersistenceMs; // 0 = off; fade-out time of previous scope frames
+    bool  colorLogicHigh;     // Draw HIGH segments of logic traces in logicHighColor
+    bool  colorLogicLow;      // Draw LOW segments of logic traces in logicLowColor
+    QColor logicHighColor;    // HIGH segment colour (colorLogicHigh)
+    QColor logicLowColor;     // LOW segment colour (colorLogicLow)
+    bool  fillLogicHigh;      // Shade the area under HIGH levels in logicFillColor
+    QColor logicFillColor;    // Fill colour, with alpha (fillLogicHigh)
+    bool  showSamplePoints;   // Mark each sample with a dot when zoomed in
+    bool  cursorDeltaBand;    // Show the time between cursor pairs (1-2, 3-4, ...)
+    bool  cursorBandShade;    // Shade the area between cursor pairs
+    bool  floatingMeasure;    // Measure panel: "Enable floating measurement" (brackets and values at the mouse)
+    bool  showTimeBar;        // Logic: thin bar above the ruler standing for the whole capture
     std::vector<StringPair> m_protocolFormats;
 
     // Remote control (SCPI over TCP and a local socket).
@@ -142,6 +165,7 @@ struct UserHistory
   QString   openDir;
   QString   protocolExportPath;
   QString   exportFormat;
+  QString   protocolExportSeparator; // Column separator for decoder (protocol) export
   bool      showDriverHint;
 };
 
@@ -193,6 +217,8 @@ public:
   bool IsDarkStyle();
 
   QColor GetStyleColor();
+  // The waveform canvas: the theme's surface.
+  QColor GetCanvasColor();
 
 public:
   AppOptions    appOptions;

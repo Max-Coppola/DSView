@@ -49,11 +49,11 @@
     },
     {
         "id": "IDS_DLG_CHECK_USB_SPEED_ERROR",
-        "text": "当前设备插入USB 2.0端口会严重影响其性能.\n请重新插入USB 3.0端口."
+        "text": "当前设备插入 USB 2.0 端口会严重影响其性能。\n请重新插入 USB 3.0 端口。"
     },
     {
         "id": "IDS_DLG_CHECK_SESSION_FILE_VERSION_ERROR",
-        "text": "此文件为旧格式 . \n加载速度较慢. \n可在加载后重新保存."
+        "text": "此文件为旧格式。\n加载速度较慢。\n可在加载后重新保存。"
     },
     {
         "id": "IDS_DLG_ABOUT",
@@ -96,6 +96,22 @@
         "text": "取消"
     },
     {
+        "id": "IDS_DLG_OK",
+        "text": "确定"
+    },
+    {
+        "id": "IDS_DLG_YES",
+        "text": "是"
+    },
+    {
+        "id": "IDS_DLG_NO",
+        "text": "否"
+    },
+    {
+        "id": "IDS_DLG_CLOSE",
+        "text": "关闭"
+    },
+    {
         "id": "IDS_DLG_RELOAD_CALIBRATION_RESULTS",
         "text": "重新加载上次校准结果...请稍候"
     },
@@ -133,7 +149,7 @@
     },
     {
         "id": "IDS_DLG_ENABLE",
-        "text": "启用: "
+        "text": "启用： "
     },
     {
         "id": "IDS_DLG_AUTO_CALIBRATION",
@@ -149,43 +165,43 @@
     },
     {
         "id": "IDS_DLG_FFT_ENABLE",
-        "text": "FFT使能: "
+        "text": "FFT 使能： "
     },
     {
         "id": "IDS_DLG_FFT_LENGTH",
-        "text": "FFT长度: "
+        "text": "FFT 长度： "
     },
     {
         "id": "IDS_DLG_SAMPLE_INTERVAL",
-        "text": "抽样间隔: "
+        "text": "抽样间隔： "
     },
     {
         "id": "IDS_DLG_FFT_SOURCE",
-        "text": "FFT通道: "
+        "text": "FFT 通道： "
     },
     {
         "id": "IDS_DLG_FFT_WINDOW",
-        "text": "FFT加窗: "
+        "text": "FFT 加窗： "
     },
     {
         "id": "IDS_DLG_DC_IGNORED",
-        "text": "忽视直流: "
+        "text": "忽视直流： "
     },
     {
         "id": "IDS_DLG_Y-AXIS_MODE",
-        "text": "Y轴模式: "
+        "text": "Y 轴模式： "
     },
     {
         "id": "IDS_DLG_DBV_RANGE",
-        "text": "DBV范围: "
+        "text": "dBV 范围： "
     },
     {
         "id": "IDS_DLG_FFT_OPTIONS",
-        "text": "FFT选项"
+        "text": "FFT 选项"
     },
     {
         "id": "IDS_DLG_INTERVAL_S",
-        "text": "间隔(s): "
+        "text": "间隔（s）： "
     },
     {
         "id": "IDS_DLG_REPETITIVE_INTERVAL",
@@ -193,11 +209,11 @@
     },
     {
         "id": "IDS_DLG_X_AXIS",
-        "text": "X轴"
+        "text": "X 轴"
     },
     {
         "id": "IDS_DLG_Y_AXIS",
-        "text": "Y轴"
+        "text": "Y 轴"
     },
     {
         "id": "IDS_DLG_LISSAJOUS_OPTIONS",
@@ -237,7 +253,7 @@
     },
     {
         "id": "IDS_DLG_EXPORT_FORMAT",
-        "text": "导出格式: "
+        "text": "导出格式： "
     },
     {
         "id": "IDS_DLG_PROTOCOL_EXPORT",
@@ -245,7 +261,7 @@
     },
     {
         "id": "IDS_DLG_EXPORT_DATA",
-        "text": "导出数据: "
+        "text": "导出数据： "
     },
     {
         "id": "IDS_DLG_EXPORT_PROTOCOL_LIST_RESULT",
@@ -265,7 +281,7 @@
     },
     {
         "id": "IDS_DLG_DECODED_PROTOCOLS",
-        "text": "解码协议: "
+        "text": "解码协议： "
     },
     {
         "id": "IDS_DLG_PROTOCOL_LIST_VIEWER",
@@ -302,10 +318,10 @@
     {
         "id": "IDS_DLG_EXPORTING",
         "text": "导出中..."
-    },  
+    },
     {
         "id": "IDS_DLG_DONT_CONNECT_PROBES",
-        "text": "不要连接任何探头!"
+        "text": "不要连接任何探头！"
     },
     {
         "id": "IDS_DLG_LOAD_CURRENT_SETTING",
@@ -317,39 +333,39 @@
     },
     {
         "id": "IDS_DLG_FINISHED",
-        "text": "完成!"
+        "text": "完成！"
     },
     {
         "id": "IDS_DLG_US",
-        "text": "uS"
+        "text": "µs"
     },
     {
         "id": "IDS_DLG_MS",
-        "text": "mS"
+        "text": "ms"
     },
     {
         "id": "IDS_DLG_S",
-        "text": "S"
+        "text": "s"
     },
     {
         "id": "IDS_DLG_TRIGGER_POSITION",
-        "text": "触发位置: "
+        "text": "触发位置： "
     },
     {
         "id": "IDS_DLG_HOLD_OFF_TIME",
-        "text": "触发释抑时间: "
+        "text": "触发释抑时间： "
     },
     {
         "id": "IDS_DLG_NOISE_SENSITIVITY",
-        "text": "触发灵敏度: "
+        "text": "触发灵敏度： "
     },
     {
         "id": "IDS_DLG_TRIGGER_SOURCES",
-        "text": "触发源: "
+        "text": "触发源： "
     },
     {
         "id": "IDS_DLG_TRIGGER_TYPES",
-        "text": "触发类型: "
+        "text": "触发类型： "
     },
     {
         "id": "IDS_DLG_RISING_EDGE",
@@ -413,19 +429,19 @@
     },
     {
         "id": "IDS_DLG_W",
-        "text": "宽度: "
+        "text": "宽度： "
     },
     {
         "id": "IDS_DLG_P",
-        "text": "周期: "
+        "text": "周期： "
     },
     {
         "id": "IDS_DLG_F",
-        "text": "频率: "
+        "text": "频率： "
     },
     {
         "id": "IDS_DLG_D",
-        "text": "占空比: "
+        "text": "占空比： "
     },
     {
         "id": "IDS_DLG_SEARCH",
@@ -433,7 +449,7 @@
     },
     {
         "id": "IDS_DLG_MATCHING_ITEMS",
-        "text": "匹配项:"
+        "text": "匹配项："
     },
     {
         "id": "IDS_DLG_OUT_OF_MEMORY",
@@ -460,37 +476,33 @@
         "text": "高级触发模式"
     },
     {
-        "id": "IDS_DLG_TRIGGER_POSITION",
-        "text": "触发位置: "
-    },
-    {
         "id": "IDS_DLG_TOTAL_TRIGGER_STAGES",
-        "text": "总触发等级: "
+        "text": "总触发等级： "
     },
     {
         "id": "IDS_DLG_START_FLAG",
-        "text": "开始标志: "
+        "text": "开始标志： "
     },
     {
         "id": "IDS_DLG_STOP_FLAG",
-        "text": "停止标志: "
+        "text": "停止标志： "
     },
     {
         "id": "IDS_DLG_CLOCK_FLAG",
-        "text": "时钟标志: "
+        "text": "时钟标志： "
     },
     {
         "id": "IDS_DLG_DATA_CHANNEL",
-        "text": "数据通道: "
+        "text": "数据通道： "
     },
     {
         "id": "IDS_DLG_DATA_VALUE",
-        "text": "数据值: "
+        "text": "数据值： "
     },
     {
         "id": "IDS_DLG_SERIAL_TRIGGER",
         "text": "串行触发"
-    },   
+    },
     {
         "id": "IDS_DLG_STAGE_TRIGGER",
         "text": "多级触发"
@@ -498,10 +510,10 @@
     {
         "id": "IDS_DLG_SERIAL_NOTE_LABEL",
         "text": "X: 不关心\n0: 低电平\n1: 高电平\nR: 上升沿\nF: 下降沿\nC: 上升/下降沿"
-    },  
+    },
     {
         "id": "IDS_DLG_DATA_BITS",
-        "text": "数据位"
+        "text": "数据位： "
     },
     {
         "id": "IDS_DLG_INV",
@@ -510,6 +522,10 @@
     {
         "id": "IDS_DLG_COUNTER",
         "text": "计数"
+    },
+    {
+        "id": "IDS_DLG_COUNTER_LABEL",
+        "text": "计数： "
     },
     {
         "id": "IDS_DLG_CONTIGUOUS",
@@ -541,11 +557,11 @@
     },
     {
         "id": "IDS_DLG_DECODETRACE_ERROR1",
-        "text": "错误: "
+        "text": "错误： "
     },
     {
         "id": "IDS_DLG_DECODETRACE_ERROR2",
-        "text": "错误: ..."
+        "text": "错误： ..."
     },
     {
         "id": "IDS_DLG_ADD_GROUP",
@@ -565,19 +581,27 @@
     },
     {
         "id": "IDS_DLG_DATA_SOURCE_ERROR",
-        "text": "数据源错误."
+        "text": "数据源错误。"
     },
     {
         "id": "IDS_DLG_ADD_X_CURSOR",
-        "text": "添加X光标"
+        "text": "添加 X 光标"
     },
     {
         "id": "IDS_DLG_ADD_Y_CURSOR",
-        "text": "添加Y轴光标"
+        "text": "添加 Y 轴光标"
+    },
+    {
+        "id": "IDS_DLG_DELETE_DATA_BEFORE_CURSOR",
+        "text": "删除光标 %1 之前的数据"
+    },
+    {
+        "id": "IDS_DLG_DELETE_DATA_AFTER_CURSOR",
+        "text": "删除光标 %1 之后的数据"
     },
     {
         "id": "IDS_DLG_AUTO_ROLL",
-        "text": "自动(Roll)"
+        "text": "自动（Roll）"
     },
     {
         "id": "IDS_DLG_WAITING_TRIG",
@@ -589,7 +613,7 @@
     },
     {
         "id": "IDS_DLG_TRIGGERED",
-        "text": "已触发! "
+        "text": "已触发！ "
     },
     {
         "id": "IDS_DLG_CAPTURED",
@@ -597,39 +621,39 @@
     },
     {
         "id": "IDS_DLG_WAITING_FOR_TRIGGER",
-        "text": "等待触发! "
+        "text": "等待触发！ "
     },
     {
         "id": "IDS_DLG_RISING",
-        "text": "上升沿: "
+        "text": "上升沿： "
     },
     {
         "id": "IDS_DLG_FALLING",
-        "text": "下降沿: "
-    },   
+        "text": "下降沿： "
+    },
     {
         "id": "IDS_DLG_Edges_1",
-        "text": "总边沿: "
+        "text": "总边沿： "
     },
     {
         "id": "IDS_DLG_WIDTH",
-        "text": "宽度: "
+        "text": "宽度： "
     },
     {
         "id": "IDS_DLG_PERIOD",
-        "text": "周期: "
+        "text": "周期： "
     },
     {
         "id": "IDS_DLG_FREQUENCY",
-        "text": "频率: "
+        "text": "频率： "
     },
     {
         "id": "IDS_DLG_DUTY_CYCLE",
-        "text": "占空比: "
+        "text": "占空比： "
     },
     {
         "id": "IDS_DLG_SAMPLES_MEAS",
-        "text": "采样点: "
+        "text": "采样点： "
     },
     {
         "id": "IDS_DLG_TIME",
@@ -645,15 +669,15 @@
     },
     {
         "id": "IDS_DLG_TRIGGER_TIME",
-        "text": "触发时间: "
+        "text": "触发时间： "
     },
     {
         "id": "IDS_DLG_SAMPLES_CAPTURED",
-        "text": "点已采集!"
+        "text": "点已采集！"
     },
     {
         "id": "IDS_DLG_FILE_THRESHOLD",
-        "text": "阈值: "
+        "text": "阈值： "
     },
     {
         "id": "IDS_DLG_VIEW_CAPTURE",
@@ -661,7 +685,7 @@
     },
     {
         "id": "IDS_DLG_CHAN_NUM_ERR2",
-        "text": "需要两个通道的数据."
+        "text": "需要两个通道的数据。"
     },
     {
         "id": "IDS_DLG_PATH_NAME",
@@ -702,6 +726,14 @@
     {
         "id": "IDS_DLG_DONT_ASK_SAVE_ON_EXIT",
         "text": "不再询问是否保存采集数据"
+    },
+    {
+        "id": "IDS_DLG_TOOLBAR_ICON_SIZE",
+        "text": "工具栏图标大小"
+    },
+    {
+        "id": "IDS_DLG_ICON_SIZE_AUTO",
+        "text": "自动"
     },
     {
         "id": "IDS_DLG_SERIAL_HEX",
@@ -821,11 +853,11 @@
     },
     {
         "id": "IDS_DLG_MAX_FONT_WIDTH",
-        "text": "最大字体宽度: "
+        "text": "最大字体宽度： "
     },
     {
         "id": "IDS_DLG_MIN_FONT_WIDTH",
-        "text": "最小字体宽度: "
+        "text": "最小字体宽度： "
     },
     {
         "id": "IDS_DLG_RULER_UNITS",
@@ -842,5 +874,957 @@
     {
         "id": "IDS_DLG_VERTICAL_SCROLL_ACTION_VERTICAL_SCROLL",
         "text": "滚动"
+    },
+    {
+        "id": "IDS_DLG_BUS_TITLE",
+        "text": "并行总线"
+    },
+    {
+        "id": "IDS_DLG_BUS_APPLY",
+        "text": "应用"
+    },
+    {
+        "id": "IDS_DLG_BUS_VALUE_HELP",
+        "text": "十六进制值（可选 0x 前缀）。应用时仅替换数据通道的触发条件。"
+    },
+    {
+        "id": "IDS_DLG_BUS_PATTERN0",
+        "text": "模式 0"
+    },
+    {
+        "id": "IDS_DLG_BUS_PATTERN1",
+        "text": "模式 1"
+    },
+    {
+        "id": "IDS_DLG_BUS_NAME",
+        "text": "%1（%2 位）"
+    },
+    {
+        "id": "IDS_DLG_BUS_VALUE",
+        "text": "总线十六进制值"
+    },
+    {
+        "id": "IDS_DLG_BUS_EMPTY",
+        "text": "请在并行解码器中分配至少一个数据通道。"
+    },
+    {
+        "id": "IDS_DLG_BUS_INVALID",
+        "text": "请输入十六进制值，例如 0xA5。"
+    },
+    {
+        "id": "IDS_DLG_BUS_RANGE",
+        "text": "该值超出了此总线的位宽。"
+    },
+    {
+        "id": "IDS_DLG_BUS_UNMAPPED",
+        "text": "未分配的总线位必须为零，与解码器保持一致。"
+    },
+    {
+        "id": "IDS_DLG_BUS_UNAVAILABLE",
+        "text": "已映射的通道被禁用或在当前设备模式下不可用。"
+    },
+    {
+        "id": "IDS_DLG_BUS_PARTIAL",
+        "text": "只有主分析仪可以触发，因此触发条件忽略 %1，无论这些位的电平如何都会触发。十六进制值中被忽略的位显示为 0。"
+    },
+    {
+        "id": "IDS_DLG_BUS_NO_TRIGGER",
+        "text": "该总线的所有通道都位于次分析仪上，而次分析仪无法触发。"
+    },
+    {
+        "id": "IDS_DLG_BUS_CONFLICT",
+        "text": "两个总线位要求同一通道具有不同电平。"
+    },
+    {
+        "id": "IDS_DLG_BUS_SIMPLE",
+        "text": "简单触发 · 十六进制"
+    },
+    {
+        "id": "IDS_DLG_BUS_STAGE_TARGET",
+        "text": "设置阶段 %1 中的总线通道："
+    },
+    {
+        "id": "IDS_DLG_BUS_SELECT_STAGE",
+        "text": "请选择已启用的阶段触发。"
+    },
+    {
+        "id": "IDS_DLG_BUS_CUSTOM",
+        "text": "自定义"
+    },
+    {
+        "id": "IDS_DLG_BUS_CONFIGURE",
+        "text": "请配置并行解码器以输入总线触发值。"
+    },
+    {
+        "id": "IDS_DLG_BUS_ACQUIRING",
+        "text": "采集期间无法编辑总线触发。"
+    },
+    {
+        "id": "IDS_DLG_BUS_TARGET",
+        "text": "总线值适用于简单触发和已启用的阶段模式。"
+    },
+    {
+        "id": "IDS_DLG_BUS_CUSTOM_HELP",
+        "text": "当前位包含边沿或无关值。输入十六进制值以将其替换为电平。"
+    },
+    {
+        "id": "IDS_DLG_BUS_EDGES",
+        "text": "将 %1 个数据通道的边沿条件替换为电平。"
+    },
+    {
+        "id": "IDS_DLG_BUS_EDGES_ONE",
+        "text": "将 1 个数据通道的边沿条件替换为电平。"
+    },
+    {
+        "id": "IDS_DLG_BUS_CHANGED",
+        "text": "总线映射已更改。请检查解码器通道并重试。"
+    },
+    {
+        "id": "IDS_DLG_BUS_CLEAR",
+        "text": "清除"
+    },
+    {
+        "id": "IDS_DLG_BUS_CLEAR_HELP",
+        "text": "将所选触发模式中此总线的数据通道设为无关。"
+    },
+    {
+        "id": "IDS_DLG_BUS_DONT_CARE",
+        "text": "无关"
+    },
+    {
+        "id": "IDS_DLG_LOGIC_STACKING",
+        "text": "逻辑堆叠"
+    },
+    {
+        "id": "IDS_DLG_ENABLE_TWO_ANALYZER_STACKING",
+        "text": "启用分析仪堆叠"
+    },
+    {
+        "id": "IDS_DLG_SHOW_SECONDARY_SYNC_CHANNEL",
+        "text": "显示次分析仪同步通道"
+    },
+    {
+        "id": "IDS_DLG_NS",
+        "text": " ns"
+    },
+    {
+        "id": "IDS_DLG_MASTER",
+        "text": "主分析仪"
+    },
+    {
+        "id": "IDS_DLG_SECONDARY",
+        "text": "次分析仪"
+    },
+    {
+        "id": "IDS_DLG_SECONDARY_SYNC_INPUT",
+        "text": "同步输入"
+    },
+    {
+        "id": "IDS_DLG_SECONDARY_MANUAL_SHIFT",
+        "text": "手动对齐"
+    },
+    {
+        "id": "IDS_DLG_STACKING_ANALYZER_COUNT",
+        "text": "分析仪数量"
+    },
+    {
+        "id": "IDS_DLG_STACKING_DEVICE",
+        "text": "设备"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_INPUT",
+        "text": "参考输入"
+    },
+    {
+        "id": "IDS_DLG_STACKING_INPUTS_OUTSIDE",
+        "text": "请先在堆叠设置中为这些输入选择其他通道：%1"
+    },
+    {
+        "id": "IDS_DLG_STACKING_DRIFT_CORRECTION",
+        "text": "使用参考信号校正时钟漂移"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_ALIGNMENT",
+        "text": "使用参考信号对齐"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_EDGE",
+        "text": "参考边沿"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_RISING",
+        "text": "上升沿"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_FALLING",
+        "text": "下降沿"
+    },
+    {
+        "id": "IDS_DLG_STACKING_REFERENCE_BOTH",
+        "text": "两者"
+    },
+    {
+        "id": "IDS_DLG_SIGNAL_LINE_WIDTH",
+        "text": "信号线宽"
+    },
+    {
+        "id": "IDS_DLG_THICK_HIGH_LEVEL",
+        "text": "加粗高电平"
+    },
+    {
+        "id": "IDS_DLG_CHANNEL_DIVIDER",
+        "text": "通道分隔线"
+    },
+    {
+        "id": "IDS_DLG_INTEGRATE",
+        "text": "积分"
+    },
+    {
+        "id": "IDS_DLG_DIFFERENTIATE",
+        "text": "微分"
+    },
+    {
+        "id": "IDS_DLG_ABSOLUTE",
+        "text": "绝对值"
+    },
+    {
+        "id": "IDS_DLG_SQUARE",
+        "text": "平方"
+    },
+    {
+        "id": "IDS_DLG_SQRT",
+        "text": "平方根"
+    },
+    {
+        "id": "IDS_DLG_LOWPASS",
+        "text": "低通"
+    },
+    {
+        "id": "IDS_DLG_HIGHPASS",
+        "text": "高通"
+    },
+    {
+        "id": "IDS_DLG_FILTER_WIDTH",
+        "text": "滤波窗口（采样点）"
+    },
+    {
+        "id": "IDS_DLG_UNIT",
+        "text": "单位"
+    },
+    {
+        "id": "IDS_DLG_HISTOGRAM",
+        "text": "直方图 / 抖动"
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_CHANNEL",
+        "text": "未选择已启用的 DSO 通道。"
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_DATA",
+        "text": "没有采集到的数据。请先进行一次采集。"
+    },
+    {
+        "id": "IDS_DLG_HIST_VALUE",
+        "text": "数值分布"
+    },
+    {
+        "id": "IDS_DLG_HIST_PERIOD",
+        "text": "周期分布（抖动）"
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_JITTER",
+        "text": "边沿数量不足，无法进行抖动分析。"
+    },
+    {
+        "id": "IDS_DLG_CH_MEASURE",
+        "text": "通道间测量"
+    },
+    {
+        "id": "IDS_DLG_CH_NEED_TWO",
+        "text": "请选择两个 DSO 通道。"
+    },
+    {
+        "id": "IDS_DLG_CH_NEED_DIFF",
+        "text": "请选择两个不同的通道。"
+    },
+    {
+        "id": "IDS_DLG_CH_DELAY",
+        "text": "延迟（上升）"
+    },
+    {
+        "id": "IDS_DLG_CH_SKEW",
+        "text": "偏斜（下降）"
+    },
+    {
+        "id": "IDS_DLG_CH_PHASE",
+        "text": "相位"
+    },
+    {
+        "id": "IDS_DLG_REF_SAVE",
+        "text": "保存参考"
+    },
+    {
+        "id": "IDS_DLG_REF_CLEAR",
+        "text": "全部清除"
+    },
+    {
+        "id": "IDS_DLG_REF_OPTIONS",
+        "text": "参考波形"
+    },
+    {
+        "id": "IDS_DLG_REF_STORED",
+        "text": "已保存的参考"
+    },
+    {
+        "id": "IDS_DLG_DSO_PERSISTENCE",
+        "text": "余辉（衰减时间）"
+    },
+    {
+        "id": "IDS_DLG_OFF",
+        "text": "关"
+    },
+    {
+        "id": "IDS_DLG_SNAP_VSCROLL",
+        "text": "滚动时对齐通道"
+    },
+    {
+        "id": "IDS_DLG_GROUP_LOGIC_COLORS",
+        "text": "逻辑通道颜色"
+    },
+    {
+        "id": "IDS_DLG_HIGH_LEVEL_COLOR",
+        "text": "高电平颜色"
+    },
+    {
+        "id": "IDS_DLG_LOW_LEVEL_COLOR",
+        "text": "低电平颜色"
+    },
+    {
+        "id": "IDS_DLG_FILL_LOGIC_HIGH",
+        "text": "填充高电平区域"
+    },
+    {
+        "id": "IDS_DLG_FILL_COLOR",
+        "text": "填充颜色"
+    },
+    {
+        "id": "IDS_DLG_RESET_COLORS",
+        "text": "重置颜色"
+    },
+    {
+        "id": "IDS_DLG_SHOW_SAMPLE_POINTS",
+        "text": "放大时显示采样点"
+    },
+    {
+        "id": "IDS_DLG_GROUP_WAVEFORM_VIEW",
+        "text": "波形视图"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_CONDITION",
+        "text": "添加条件"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_OR",
+        "text": "添加备选项（或）"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_SIGNAL",
+        "text": "添加信号"
+    },
+    {
+        "id": "IDS_DLG_SRCH_AN_EVENT",
+        "text": "一个事件"
+    },
+    {
+        "id": "IDS_DLG_SRCH_A_STATE",
+        "text": "一个状态"
+    },
+    {
+        "id": "IDS_DLG_SRCH_BOUNDARY",
+        "text": "边界事件:"
+    },
+    {
+        "id": "IDS_DLG_SRCH_BUSY",
+        "text": "请先停止采集，再进行搜索。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_BUS_LABEL",
+        "text": "%1（总线，%2 位）"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CANCELLED",
+        "text": "搜索已停止。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CHANGED",
+        "text": "搜索期间数据发生了变化。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_COUNT",
+        "text": "计数 %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_DELTA",
+        "text": "Δ %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_DURATION",
+        "text": "持续时间"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_TIME",
+        "text": "时间"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CONDITION",
+        "text": "条件 %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CONDITIONS",
+        "text": "条件（须全部满足）"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COUNT",
+        "text": "%1 个匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_DURATION_MAX",
+        "text": "且最长"
+    },
+    {
+        "id": "IDS_DLG_SRCH_DURATION_MIN",
+        "text": "持续时间至少"
+    },
+    {
+        "id": "IDS_DLG_SRCH_EDIT",
+        "text": "编辑搜索"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BADVALUE",
+        "text": "“%1”不是有效的总线值。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BUS",
+        "text": "没有名为“%1”的并行解码器。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BUSWIDE",
+        "text": "总线 %1 超过 64 位。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CHANNEL",
+        "text": "通道 %1 没有数据。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CHANNELVALUE",
+        "text": "“%1”不是通道值。请使用 0、1、X、R、F 或 C。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CONFLICT",
+        "text": "通道 %1 的值相互矛盾。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_COUNT",
+        "text": "“%1”不是有效的次数。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_DURATION",
+        "text": "最短持续时间大于最长持续时间。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_DURING",
+        "text": "“在匹配期间”需要指定要查找的状态。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EDGECOMPARE",
+        "text": "“%1”: 边沿无法比较。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EDGESTATE",
+        "text": "状态不能包含边沿（R、F、C 或 changes）。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EMPTYPATTERN",
+        "text": "模式中没有信号。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EMPTYVALUE",
+        "text": "缺少 %1 的值。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_IN_CONDITION",
+        "text": "条件 %1: %2"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_MANY",
+        "text": "条件超过 8 个。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOBOUNDARY",
+        "text": "未指定边界事件。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOCONDITION",
+        "text": "模式中只有任意值（X）。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOPATTERN",
+        "text": "未指定要查找的内容。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_QUERY",
+        "text": "搜索格式有误。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_RANGE",
+        "text": "“%1”: 范围的两端顺序颠倒。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_RATE",
+        "text": "时间需要采样率。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_TIME",
+        "text": "“%1”不是有效的时间。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_TOOWIDE",
+        "text": "“%1”超出总线宽度。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_UNIT",
+        "text": "“%1”需要单位: s、ms、us、ns 或 sa（采样点）。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_UNMAPPED",
+        "text": "“%1”需要的总线位没有对应的通道。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_WINDOW",
+        "text": "时间窗口为空。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_XCOMPARE",
+        "text": "“%1”: X 不能用于比较。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_FIND",
+        "text": "查找"
+    },
+    {
+        "id": "IDS_DLG_SRCH_FROM",
+        "text": "从"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_ANY",
+        "text": "任意"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_BUS",
+        "text": "0x21XX, 0b10XR, !=FF, 10..1F, changes"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_CHANNEL",
+        "text": "0、1、X、R、F 或 C"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_TIME",
+        "text": "例如 100ns"
+    },
+    {
+        "id": "IDS_DLG_SRCH_LIMIT",
+        "text": "已在 %1 个匹配后停止。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_LIST",
+        "text": "结果"
+    },
+    {
+        "id": "IDS_DLG_SRCH_MISSING",
+        "text": "%1（缺失）"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NEXT",
+        "text": "下一个匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NONE",
+        "text": "没有匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NONEXT",
+        "text": "光标之后没有匹配。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NOPREV",
+        "text": "光标之前没有匹配。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ONE",
+        "text": "1 个匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_OR",
+        "text": "或"
+    },
+    {
+        "id": "IDS_DLG_SRCH_POSITION",
+        "text": "第 %1 个，共 %2 个"
+    },
+    {
+        "id": "IDS_DLG_SRCH_PREVIOUS",
+        "text": "上一个匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_ATLEAST",
+        "text": "出现至少"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_ATMOST",
+        "text": "出现最多"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_EXACTLY",
+        "text": "恰好出现"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_NEVER",
+        "text": "始终不成立"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_NONE",
+        "text": "不出现"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_OCCURS",
+        "text": "出现"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_SOMETIME",
+        "text": "在某一时刻成立"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_THROUGHOUT",
+        "text": "全程成立"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_CONDITION",
+        "text": "删除条件"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_OR",
+        "text": "删除备选项"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_SIGNAL",
+        "text": "删除此信号"
+    },
+    {
+        "id": "IDS_DLG_SRCH_RUN",
+        "text": "搜索"
+    },
+    {
+        "id": "IDS_DLG_SRCH_RUNNING",
+        "text": "正在搜索... %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SETUP",
+        "text": "设置搜索..."
+    },
+    {
+        "id": "IDS_DLG_SRCH_STALE",
+        "text": "旧数据"
+    },
+    {
+        "id": "IDS_DLG_SRCH_STATS",
+        "text": "%1: 最小 %2，平均 %3，最大 %4"
+    },
+    {
+        "id": "IDS_DLG_SRCH_STOP",
+        "text": "停止"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SUMMARY_CONDITIONS",
+        "text": "%1 个条件"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SUMMARY_STATE",
+        "text": "状态 %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TIMES",
+        "text": "次"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TITLE",
+        "text": "搜索"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TO",
+        "text": "到"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TOOMUCH",
+        "text": "已停止: 某个窗口中的事件过多。请缩小搜索范围。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_DURING",
+        "text": "在匹配期间"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_END",
+        "text": "相对于匹配结束"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_SINCE",
+        "text": "自上一个边界事件起"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_START",
+        "text": "相对于匹配开始"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_UNTIL",
+        "text": "直到下一个边界事件"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_TITLE",
+        "text": "语法"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_CHANNELS",
+        "text": "通道值"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_LEVELS",
+        "text": "低电平、高电平"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_DONTCARE",
+        "text": "任意"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_EDGES",
+        "text": "上升沿、下降沿"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_EITHER",
+        "text": "任一边沿"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_TIMES",
+        "text": "时间"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_UNITS",
+        "text": "s, ms, us, ns, ps"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_NEGATIVE",
+        "text": "匹配之前"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_SAMPLES",
+        "text": "采样点"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_BUSES",
+        "text": "总线值（D0 为最低位）"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_HEX",
+        "text": "十六进制；一个 X 表示四个任意位"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_BINARY",
+        "text": "二进制: 每位为 0、1、X、R、F 或 C"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_NOTEQUAL",
+        "text": "不等于此值"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_COMPARE",
+        "text": "与该值比较"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_RANGE",
+        "text": "范围，包含两端"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_CHANGES",
+        "text": "任意位发生变化"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCHING",
+        "text": "模式如何匹配"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_LEVELS",
+        "text": "仅含电平时，在电平变为成立之处匹配。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_EDGES",
+        "text": "含边沿时，模式在其边沿发生、且电平保持成立之处匹配。"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_WINDOWS",
+        "text": "时间窗口包含两端。从 1sa 开始可排除匹配本身。"
+    },
+    {
+        "id": "IDS_DLG_TIME_BAR",
+        "text": "时间条（整个采集，显示在标尺上方）"
+    },
+    {
+        "id": "IDS_DLG_CURSOR_DELTA_BAND",
+        "text": "显示光标间时间（1-2, 3-4, ...）"
+    },
+    {
+        "id": "IDS_DLG_EXPORT_SEPARATOR",
+        "text": "分隔符： "
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_COMMA",
+        "text": "逗号（ , ）"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_SEMICOLON",
+        "text": "分号（ ; ）"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_TAB",
+        "text": "制表符"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_PIPE",
+        "text": "竖线（ | ）"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_SPACE",
+        "text": "空格"
+    },
+    {
+        "id": "IDS_DLG_EXPORT_BETWEEN_CURSORS",
+        "text": "仅导出光标之间： "
+    },
+    {
+        "id": "IDS_DLG_EXPORT_RANGE_NEED_CURSORS",
+        "text": "请先在波形上放置至少两个光标。"
+    },
+    {
+        "id": "IDS_DLG_CURSOR_BAND_SHADE",
+        "text": "高亮光标之间的区域"
+    },
+    {
+        "id": "IDS_DLG_COPY_ANNOTATION",
+        "text": "复制注释文本"
+    },
+    {
+        "id": "IDS_DLG_COPY_ANNOTATION_WITH_ROW",
+        "text": "连同行名称一起复制"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN",
+        "text": "时间起点"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN_TRIGGER",
+        "text": "触发点"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN_START",
+        "text": "采集开始"
+    },
+    {
+        "id": "IDS_DLG_ACC_BUS_PATTERN",
+        "text": "总线值所设置的模式"
+    },
+    {
+        "id": "IDS_DLG_ACC_CHANNELS",
+        "text": "%1，通道 %2 至 %3"
+    },
+    {
+        "id": "IDS_DLG_ACC_LOGIC",
+        "text": "各模式的组合方式"
+    },
+    {
+        "id": "IDS_DLG_ACC_MATCH",
+        "text": "%1，比较"
+    },
+    {
+        "id": "IDS_DLG_ACC_SERIAL_HEX",
+        "text": "十六进制数据值"
+    },
+    {
+        "id": "IDS_DLG_ACC_STAGE",
+        "text": "阶段 %1：%2"
+    },
+    {
+        "id": "IDS_DLG_ACC_STAGE_TAB",
+        "text": "阶段 %1"
+    },
+    {
+        "id": "IDS_DLG_CONTIGUOUS_HELP",
+        "text": "匹配必须出现在连续的采样点上，例如持续该数量采样点的电平。"
+    },
+    {
+        "id": "IDS_DLG_COUNTER_HELP",
+        "text": "进入下一阶段或触发之前，该阶段需要的匹配次数。"
+    },
+    {
+        "id": "IDS_DLG_HEADER_KEYS",
+        "text": "上、下键选择通道。用 R（上升沿）、F（下降沿）、1（高电平）、0（低电平）或 C（上升或下降沿）设置其触发；X 清除。"
+    },
+    {
+        "id": "IDS_DLG_HEADER_NAME",
+        "text": "通道"
+    },
+    {
+        "id": "IDS_DLG_LOGIC_HELP",
+        "text": "两个模式的组合方式：必须都匹配（And）或任一匹配（Or）。"
+    },
+    {
+        "id": "IDS_DLG_MATCH_HELP",
+        "text": "==：通道显示该模式时匹配。!=：通道不显示该模式时匹配。"
+    },
+    {
+        "id": "IDS_DLG_TRIGGER_MODES_NEED_DSLOGIC",
+        "text": "高级触发和串行触发需要 DSLogic。"
+    },
+    {
+        "id": "IDS_DLG_TRIGGER_MODES_NO_STREAM",
+        "text": "Stream 模式只有简单触发。"
+    },
+    {
+        "id": "IDS_DLG_TRIG_CLEAR_ALL",
+        "text": "全部清除"
+    },
+    {
+        "id": "IDS_DLG_TRIG_CLEAR_ALL_HELP",
+        "text": "清除所有通道的触发条件。"
+    },
+    {
+        "id": "IDS_DLG_TRIG_ITEM",
+        "text": "%1：%2"
+    },
+    {
+        "id": "IDS_DLG_TRIG_MORE",
+        "text": "%1 及另外 %2 个"
+    },
+    {
+        "id": "IDS_DLG_TRIG_NONE",
+        "text": "无触发：采集立即开始。"
+    },
+    {
+        "id": "IDS_DLG_TRIG_SUMMARY",
+        "text": "触发条件：%1。"
+    },
+    {
+        "id": "IDS_DLG_DSO_AUTO_CHANNEL",
+        "text": "自动触发的通道"
+    },
+    {
+        "id": "IDS_DLG_DSO_HOLDOFF_UNIT",
+        "text": "触发释抑时间的单位"
     }
 ]

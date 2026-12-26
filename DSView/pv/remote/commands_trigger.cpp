@@ -45,6 +45,7 @@ static const int dso_trig = CMD_DSO | CMD_NOT_FILE;
 static const int DsoTriggerPosMax = 99;
 
 static const QStringList trigger_types = {"SIMPle", "ADVanced", "SERial"};
+static const int trigger_modes[] = {SIMPLE_TRIGGER, ADV_TRIGGER, SERIAL_TRIGGER};
 static const QStringList stage_logics = {"OR", "AND"};
 static const QStringList slopes = {"POSitive", "NEGative"};
 
@@ -74,7 +75,7 @@ static QString compact_pattern(const QJsonValue &v)
 
 static void require_32ch(CommandContext &ctx)
 {
-    if (ctx.app().trigger_dock->channel_count() != 32)
+    if (ctx.app().trigger_dock->trigger_channel_count() != 32)
         throw ScpiException(SCPI_SETTINGS_CONFLICT, "only on 32-channel devices");
 }
 
@@ -151,7 +152,7 @@ void register_trigger_commands(CommandRegistry &r)
         if (app.device->get_work_mode() == LOGIC){
             if (app.session->is_working())
                 throw ScpiException(SCPI_SETTINGS_CONFLICT, "capture running");
-            int max = app.trigger_dock->position_max();
+            int max = app.trigger_dock->max_position();
             int pos = (int)ctx.integer(0, 1, max);
             app.trigger_dock->set_setting("triggerPos", pos);
             return;
@@ -171,36 +172,27 @@ void register_trigger_commands(CommandRegistry &r)
 
     r.add(":TRIGger:POSition:MAX", CMD_LOGIC | CMD_DSO, NULL, [](CommandContext &ctx){
         AppHandles &app = ctx.app();
-        ctx.reply_int(app.device->get_work_mode() == LOGIC ? app.trigger_dock->position_max() : DsoTriggerPosMax);
+        ctx.reply_int(app.device->get_work_mode() == LOGIC ? app.trigger_dock->max_position() : DsoTriggerPosMax);
     });
 
     //------------------------------------------------------------ LOGIC
 
-    // The simple / advanced radio buttons and the Stage / Serial tab.
+    // The Simple / Advanced / Serial choice.
     r.add(":TRIGger:TYPE", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
-        int type = ctx.choice(0, trigger_types);
+        int type = trigger_modes[ctx.choice(0, trigger_types)];
         dock::TriggerDock *dock = ctx.app().trigger_dock;
 
-        if (type == 0){
-            dock->set_setting("advTriggerMode", false);
-            return;
-        }
-
-        QJsonObject ses = dock->get_session();
-        ses["advTriggerMode"] = true;
-        ses["triggerTab"] = type == 1 ? 0 : 1;
-        dock->set_session_quietly(ses);
-
-        // It falls back to simple when the device can't do it.
-        if (!dock->is_advanced())
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, "advanced triggers need DSLogic hardware, not in stream mode");
+        QString reason;
+        if (type != SIMPLE_TRIGGER && !dock->advanced_available(reason))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, reason);
+        dock->set_control_mode(type);
     }, [](CommandContext &ctx){
-        dock::TriggerDock *dock = ctx.app().trigger_dock;
-        if (!dock->is_advanced())
-            ctx.reply_choice(trigger_types[0]);
-        else
-            ctx.reply_choice(trigger_types[dock->setting("triggerTab").toInt() == 0 ? 1 : 2]);
+        int mode = ctx.app().trigger_dock->control_trigger().mode;
+        for (int i = 0; i < trigger_types.size(); i++){
+            if (trigger_modes[i] == mode)
+                ctx.reply_choice(trigger_types[i]);
+        }
     }, "SIMPle|ADVanced|SERial");
 
     // The trigger area of a logic channel header.
@@ -274,7 +266,7 @@ void register_trigger_commands(CommandRegistry &r)
     r.add(":TRIGger:SERial:DATA:CHANnel", logic_trig, [](CommandContext &ctx){
         ctx.require(1, 1);
         int ch = ctx.channel(0);
-        if (ch < 0 || ch >= ctx.app().trigger_dock->channel_count())
+        if (ch < 0 || ch >= ctx.app().trigger_dock->trigger_channel_count())
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, "no such channel");
         ctx.app().trigger_dock->set_setting("serialTriggerChannel", ch);
     }, [](CommandContext &ctx){

@@ -38,8 +38,8 @@ QWidget
 {
     color: #2A2A2A;
     background-color: #F8F8F8;
-    selection-background-color:#1185D1;
-    selection-color: #2A2A2A;
+    selection-background-color: #0E6FAF;
+    selection-color: #FFFFFF;
     background-clip: border;
     image: none;
     border: 0px transparent;
@@ -66,8 +66,8 @@ QPushButton#flat{
 
 QPushButton#flat:hover
 {
-    background-color: #44cef6;
-    color: #801dae;
+    background-color: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QCheckBox
@@ -75,8 +75,10 @@ QCheckBox
     spacing: 0px;
     outline: none;
     color: #2A2A2A;
-    margin-bottom: 2px;
-    opacity: 200;
+    margin-bottom: 0;
+    /* Reserves the 1px focus border; the margin it replaces keeps the
+       widget the size it had, which fixed-size dialogs rely on. */
+    border: 1px solid transparent;
 }
 
 QCheckBox:disabled
@@ -157,7 +159,10 @@ QRadioButton
     spacing: 5px;
     outline: none;
     color: #2A2A2A;
-    margin-bottom: 2px;
+    margin-bottom: 0;
+    /* Reserves the 1px focus border; the margin it replaces keeps the
+       widget the size it had, which fixed-size dialogs rely on. */
+    border: 1px solid transparent;
 }
 
 QRadioButton:disabled
@@ -231,8 +236,8 @@ QMenuBar::item:selected
 QMenuBar::item:pressed
 {
     border: 1px transparent;
-    background-color: #1185D1;
-    color: #2A2A2A;
+    background-color: #0E6FAF;
+    color: #FFFFFF;
     margin-bottom: -1px;
     padding-bottom: 1px;
 }
@@ -253,16 +258,8 @@ QMenu::item
 
 QMenu::item:selected
 {
-    background-color: #1185D1;
-    color: #2A2A2A;
-}
-
-QMenu::separator
-{
-    height: 2px;
-    background: lightblue;
-    margin-left: 10px;
-    margin-right: 5px;
+    background-color: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QMenu::indicator {
@@ -336,11 +333,16 @@ QAbstractItemView
 }
 
 QTabWidget:focus,
-QCheckBox:focus,
-QRadioButton:focus,
 QSlider:focus
 {
     border: none;
+}
+
+/* Keyboard focus: an accent box around the control. */
+QCheckBox:focus,
+QRadioButton:focus
+{
+    border: 1px solid #1185D1;
 }
 
 QLineEdit
@@ -361,6 +363,7 @@ QTextEdit
     border: 1px solid #2A2A2A;
     border-radius: 2px;
     color: #2A2A2A;
+    margin: 0;
 }
 
 QGroupBox
@@ -525,27 +528,11 @@ QScrollBar::sub-page:vertical
     background: none;
 }
 
-QTextEdit
-{
-    background-color: #F8F8F8;
-    color: #2A2A2A;
-    border: 1px solid #2A2A2A;
-    margin: 0;
-}
-
 QPlainTextEdit
 {
     background-color: #F8F8F8;
     color: #2A2A2A;
     border-radius: 2px;
-    border: 1px solid #2A2A2A;
-}
-
-QHeaderView::section
-{
-    background-color: #2A2A2A;
-    color: #2A2A2A;
-    padding-left: 4px;
     border: 1px solid #2A2A2A;
 }
 
@@ -593,29 +580,21 @@ QToolBar
 QToolBar::handle:horizontal
 {
     image: url(:/light/hmovetoolbar.svg);
-    width = 16px;
-    height = 64px;
 }
 
 QToolBar::handle:vertical
 {
     image: url(:/light/vmovetoolbar.svg);
-    width = 54px;
-    height = 10px;
 }
 
 QToolBar::separator:horizontal
 {
     image: url(:/light/hsepartoolbar.svg);
-    width = 7px;
-    height = 63px;
 }
 
 QToolBar::separator:vertical
 {
     image: url(:/light/vsepartoolbars.svg);
-    width = 63px;
-    height = 7px;
 }
 
 QPushButton
@@ -644,16 +623,9 @@ QPushButton:disabled
     color: #b4b4b4;
 }
 
-QPushButton:focus
-{
-    color: black;
-}
-
 QPushButton:pressed
 {
     background-color: #F8F8F8;
-    padding-top: -15px;
-    padding-bottom: -17px;
 }
 
 
@@ -685,6 +657,14 @@ QPushButton:checked:hover
     padding-bottom: 4px;
 }
 
+/* Keyboard focus: a 2px accent ring, distinct from the 1px hover edge.
+   The padding gives up the extra pixel so the button keeps its size. */
+QPushButton:focus
+{
+    border: 2px solid #1185D1;
+    padding: 4px;
+}
+
 QComboBox:hover,
 QAbstractSpinBox:hover,
 QLineEdit:hover,
@@ -695,6 +675,31 @@ QTreeView:hover
 {
     border: 1px solid #1185D1;
     color: #2A2A2A;
+}
+
+/* Keyboard focus: a 2px accent border, distinct from the 1px hover edge. */
+QAbstractSpinBox:focus,
+QLineEdit:focus,
+QTextEdit:focus,
+QPlainTextEdit:focus
+{
+    border: 2px solid #1185D1;
+    padding: 1px;
+}
+
+/* The combo box keeps its vertical padding: its popup list is sized from it,
+   and a smaller one cut the list off. */
+QComboBox:focus
+{
+    border: 2px solid #1185D1;
+    padding-left: 1px;
+    padding-right: 1px;
+}
+
+QSpinBox:focus,
+QDoubleSpinBox:focus
+{
+    padding-right: 0px;
 }
 
 QComboBox:hover:pressed,
@@ -729,7 +734,9 @@ QComboBox:on
 
 QComboBox
 {
-    selection-background-color: #1185D1;
+    /* A list below the box, not a menu that puts the current item over it. */
+    combobox-popup: 0;
+    selection-background-color: #0E6FAF;
     background-color: #F8F8F8;
     border-style: solid;
     border: 1px solid #2A2A2A;
@@ -743,7 +750,8 @@ QComboBox QAbstractItemView
     background-color: #F8F8F8;
     border-radius: 2px;
     border: 1px solid #2A2A2A;
-    selection-background-color: #1185D1;
+    selection-background-color: #0E6FAF;
+    selection-color: #FFFFFF;
 }
 
 QComboBox::drop-down
@@ -775,7 +783,7 @@ QAbstractSpinBox
 {
     padding: 2px;
     border: 1px solid #2A2A2A;
-    background-color: #D9D8D7;
+    background-color: #F8F8F8;
     color: #2A2A2A;
     border-radius: 2px;
     min-width: 60px;
@@ -899,14 +907,14 @@ QTabBar::close-button:pressed
 
 QTabBar::tab
 {
-    color: 2A2A2A;
-    background-color: #3d8ec9;
+    color: #FFFFFF;
+    background-color: #0E6FAF;
     padding: 5px;
 }
 
 QTabBar::tab:!selected
 {
-    color: 2A2A2A;
+    color: #2A2A2A;
     background-color: #F8F8F8;
 }
 
@@ -1040,6 +1048,12 @@ QDockWidget
     titlebar-normal-icon: url(:/light/transparent.svg);
 }
 
+QDockWidget::title {
+  background-color: #F8F8F8;
+  padding-top: 7px;
+  border: 1px solid #B4B4B4;
+}
+
 QDockWidget::close-button,
 QDockWidget::float-button
 {
@@ -1050,27 +1064,27 @@ QDockWidget::float-button
 
 QDockWidget::float-button
 {
-    image: url(:/dark/undock.svg);
+    image: url(:/light/undock.svg);
 }
 
 QDockWidget::float-button:hover
 {
-    image: url(:/dark/undock-hover.svg) ;
+    image: url(:/light/undock-hover.svg) ;
 }
 
 QDockWidget::close-button
 {
-    image: url(:/dark/close.svg) ;
+    image: url(:/light/close.svg) ;
 }
 
 QDockWidget::close-button:hover
 {
-    image: url(:/dark/close-hover.svg) ;
+    image: url(:/light/close-hover.svg) ;
 }
 
 QDockWidget::close-button:pressed
 {
-    image: url(:/dark/close-pressed.svg) ;
+    image: url(:/light/close-pressed.svg) ;
 }
 
 QTreeView,
@@ -1304,6 +1318,19 @@ QToolButton::menu-button:hover
     padding-bottom: 1px;				       
 }
 
+/* Keyboard focus: the same accent line along the bottom as hover.
+   Tool buttons never take focus from a click. */
+QToolButton:focus
+{
+    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
+                                       stop: 0.0 #F8F8F8, stop: 0.9 #F8F8F8,
+                                       stop: 0.95 #1185D1, stop: 1 #1185D1);
+    padding-top: 1px;
+    padding-left: 2px;
+    padding-right: 2px;
+    padding-bottom: 1px;
+}
+
 QToolButton:checked, QToolButton:pressed,
 QToolButton::menu-button:pressed {
     background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
@@ -1352,10 +1379,6 @@ QToolButton::menu-indicator
     height:10px;
 }
 
-QToolButton{
-    
-}
-
 QToolButton#ModeButton::menu-indicator
 {
     image: url(:/light/mode_down_arrow.svg);
@@ -1392,14 +1415,14 @@ QHeaderView
 
 QTableView::item:pressed
 {
-    background: #1185D1;
-    color: #2A2A2A;
+    background: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QTableView::item:selected:active
 {
-    background: #1185D1;
-    color: #2A2A2A;
+    background: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QTableView::item:selected:hover
@@ -1411,15 +1434,15 @@ QTableView::item:selected:hover
 QListView::item:pressed,
 QTreeView::item:pressed
 {
-    background: #1185D1;
-    color: #2A2A2A;
+    background: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QTreeView::item:selected:active,
 QListView::item:selected:active
 {
-    background: #1185D1;
-    color: #2A2A2A;
+    background: #0E6FAF;
+    color: #FFFFFF;
 }
 
 QTableView::item:hover,
@@ -1519,22 +1542,6 @@ QStatusBar::item
     border: 0px transparent;
 }
 
-QSplitter::handle:horizontal
-QMainWindow::separator
-{
-    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
-                                       stop: 0.0 #F8F8F8,
-                                       stop: 0.4 #D0D0D0,
-                                       stop: 0.5 #808080,
-                                       stop: 0.6 #D0D0D0,
-                                       stop: 1 #F8F8F8);
-    color: white;
-    padding-left: 0px;
-    spacing: 0px;
-    width: 2px;
-    border: 0px solid #202020;
-}
-
 QSplitter::handle:horizontal:hover,
 QMainWindow::separator:hover
 {
@@ -1590,11 +1597,6 @@ QProgressBar::chunk:horizontal
     background-color: #1185D1;
     border: 1px transparent;
     border-radius: 3px;
-}
-
-QAbstractSpinBox
-{
-    background-color: #F8F8F8;
 }
 
 QSpinBox,
@@ -1686,4 +1688,10 @@ QLineEdit#PathLine{
 
 QTextEdit#PathLine{
     color:#2A2A2A;
+}
+
+/* Keyboard focus on a tab bar: outline the current tab. */
+QTabBar::tab:selected:focus
+{
+    border: 1px solid #FFFFFF;
 }

@@ -110,37 +110,49 @@ namespace pv
             // pending DSO auto calibration fails with error set instead.
             bool start_capture_checked(bool instant, bool interactive, QString *error);
 
-            // The selections a user makes in this toolbar, for the remote
-            // interface. The selectors hold these values until the next
-            // capture commits them to the device, as in the GUI.
-            std::vector<uint64_t> sample_rate_values();
+            // For the control and remote interfaces. These do what the
+            // matching toolbar controls and the device options dialog do,
+            // without asking anything.
+            struct DurationChoice
+            {
+                double  duration; // ns: the capture length, or the time per division in DSO mode
+                bool    rle;      // needs RLE compression to fit
+            };
+            std::vector<uint64_t> sample_rate_choices();
+            std::vector<DurationChoice> duration_choices();
             uint64_t selected_sample_rate();
-            bool sample_rate_selectable();
-            bool select_sample_rate(uint64_t rate);
-
-            // Durations in ns: the capture length, or in DSO mode the time per
-            // division.
-            std::vector<double> duration_values();
             double selected_duration();
-            bool duration_selectable();
-            bool select_duration(double duration);
             bool selected_duration_uses_rle();
-
+            bool sample_rate_selectable();
+            bool duration_selectable();
             // The sample count commit_settings() derives from a duration.
-            static uint64_t sample_count_for(double duration, uint64_t rate);
+            static uint64_t sample_count_for(double duration, uint64_t sample_rate);
+            // Both need a value from the matching *_choices() list. Outside a
+            // capture the device gets the new setting at once.
+            bool select_sample_rate(uint64_t sample_rate);
+            bool select_duration(double duration);
 
             bool collect_mode_available(int mode);
             void apply_collect_mode(int mode);
 
             // Switches device as the device selector does, without its
             // "save captured data?" prompt.
-            bool select_device(ds_device_handle handle, QString *error);
+            bool select_device(ds_device_handle handle);
+
+            // Call after changing device options or channels directly: the
+            // part of the Options dialog's OK that follows the changes.
+            // Returns false when DSO zero calibration took over (which ends
+            // the options session itself); allow_zero_adj false never
+            // starts it.
+            bool apply_device_options(bool allow_zero_adj = true);
 
             // Changes device options the way the Options dialog does: change
-            // runs between DSV_MSG_BEGIN/END_DEVICE_OPTIONS, then the same
-            // refresh as the dialog's OK follows. A DSO auto calibration is
-            // not started from here.
-            bool apply_device_options(std::function<bool(QString &)> change, QString &error);
+            // runs between DSV_MSG_BEGIN/END_DEVICE_OPTIONS, then
+            // apply_device_options(false) follows.
+            bool change_device_options(std::function<bool(QString &)> change, QString &error);
+
+            // Like the start button, but never stops a running capture.
+            bool start_capture(bool instant, QString &error);
 
             // DSO auto calibration around the device's own work: enables the
             // channels, sets the calibration timebase and starts a capture;
@@ -181,10 +193,6 @@ namespace pv
             void set_sample_count_index(int index);
 
             void apply_sample_count(double &hori_res);
-
-            // The part of the Options dialog's OK that follows the changes.
-            // Returns true if it started DSO auto calibration.
-            bool finish_device_options(bool allow_zero_adj);
 
         private slots:
             void on_collect_mode();

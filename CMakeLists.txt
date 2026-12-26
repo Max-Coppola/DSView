@@ -42,8 +42,8 @@ set(DS_TITLE DSView)
 set(DS_DESCRIPTION "A GUI for instruments of DreamSourceLab")
 
 set(DS_VERSION_MAJOR 1)
-set(DS_VERSION_MINOR 5)
-set(DS_VERSION_MICRO 1)
+set(DS_VERSION_MINOR 6)
+set(DS_VERSION_MICRO 3)
 set(DS_VERSION_STRING  ${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO})
 
 configure_file (
@@ -224,11 +224,13 @@ if(Qt6Core_FOUND)
     # here turns a missing module into a configure error instead of a UI whose
     # checkboxes, combobox arrows and window buttons are silently not painted.
     find_package(Qt6Svg REQUIRED)
-    # The remote control interface (TCP and local sockets).
+    # Sockets for the remote control interface (pv/remote) and the control
+    # interface (pv/control, dsview-ctl).
     find_package(Qt6Network REQUIRED)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${Qt6Widgets_EXECUTABLE_COMPILE_FLAGS}")
     set(QT_INCLUDE_DIRS ${Qt6Gui_INCLUDE_DIRS} ${Qt6Widgets_INCLUDE_DIRS} ${Qt6Svg_INCLUDE_DIRS} ${Qt6Network_INCLUDE_DIRS})
     set(QT_LIBRARIES Qt6::Gui Qt6::Widgets Qt6::Network)
+    set(QT_CTL_LIBRARIES Qt6::Core Qt6::Network)
     ds_link_qt_svg(Qt6::Svg)
     if(WIN32)
         find_package(Qt6Core5Compat REQUIRED)
@@ -247,10 +249,11 @@ if(Qt5Core_FOUND)
     find_package(Qt5Widgets REQUIRED)
     find_package(Qt5Gui REQUIRED)
     find_package(Qt5Svg REQUIRED) # see the Qt6 branch above
-    find_package(Qt5Network REQUIRED)
+    find_package(Qt5Network REQUIRED) # see the Qt6 branch above
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${Qt5Widgets_EXECUTABLE_COMPILE_FLAGS}")
     set(QT_INCLUDE_DIRS ${Qt5Gui_INCLUDE_DIRS} ${Qt5Widgets_INCLUDE_DIRS} ${Qt5Svg_INCLUDE_DIRS} ${Qt5Network_INCLUDE_DIRS})
     set(QT_LIBRARIES Qt5::Gui Qt5::Widgets Qt5::Network)
+    set(QT_CTL_LIBRARIES Qt5::Core Qt5::Network)
     ds_link_qt_svg(Qt5::Svg)
     add_definitions(${Qt5Gui_DEFINITIONS} ${Qt5Widgets_DEFINITIONS})
 endif()
@@ -306,6 +309,7 @@ set(DSView_SOURCES
     DSView/pv/view/timemarker.cpp
     DSView/pv/view/signal.cpp
     DSView/pv/view/ruler.cpp
+    DSView/pv/view/timebar.cpp
     DSView/pv/view/logicsignal.cpp
     DSView/pv/view/header.cpp
     DSView/pv/view/cursor.cpp
@@ -317,9 +321,15 @@ set(DSView_SOURCES
     DSView/pv/dock/triggerdock.cpp
     DSView/pv/dock/measuredock.cpp
     DSView/pv/dock/searchdock.cpp
+    DSView/pv/search/searchquery.cpp
+    DSView/pv/search/searchengine.cpp
+    DSView/pv/search/snapshotsource.cpp
+    DSView/pv/search/searchjob.cpp
+    DSView/pv/trigger/buspattern.cpp
+    DSView/pv/trigger/decoderbus.cpp
     DSView/pv/toolbars/logobar.cpp
     DSView/pv/dialogs/about.cpp
-    DSView/pv/dialogs/search.cpp
+    DSView/pv/dialogs/searchdialog.cpp
     DSView/pv/data/dsosnapshot.cpp
     DSView/pv/view/dsosignal.cpp
     DSView/pv/view/dsldial.cpp
@@ -380,6 +390,10 @@ set(DSView_SOURCES
     DSView/pv/widgets/decodermenu.cpp
     DSView/pv/config/appconfig.cpp
     DSView/pv/appcontrol.cpp
+    DSView/pv/control/controlmode.cpp
+    DSView/pv/control/controlserver.cpp
+    DSView/pv/control/controldecoders.cpp
+    DSView/pv/control/controldata.cpp
     DSView/pv/dstimer.cpp
     DSView/pv/eventobject.cpp
     DSView/pv/ZipMaker.cpp
@@ -430,9 +444,8 @@ set(DSView_SOURCES
 
 set(DSView_HEADERS
     DSView/mystyle.h
-    DSView/pv/log.h
-    DSView/pv/sigsession.h
     DSView/pv/mainwindow.h
+    DSView/pv/control/controlserver.h
     DSView/pv/dialogs/deviceoptions.h
     DSView/pv/prop/property.h
     DSView/pv/prop/int.h
@@ -444,6 +457,7 @@ set(DSView_HEADERS
     DSView/pv/view/view.h
     DSView/pv/view/timemarker.h
     DSView/pv/view/ruler.h
+    DSView/pv/view/timebar.h
     DSView/pv/view/header.h
     DSView/pv/view/cursor.h
     DSView/pv/toolbars/trigbar.h
@@ -452,9 +466,9 @@ set(DSView_HEADERS
     DSView/pv/dock/triggerdock.h
     DSView/pv/dock/measuredock.h
     DSView/pv/dock/searchdock.h
+    DSView/pv/search/searchjob.h
     DSView/pv/toolbars/logobar.h
     DSView/pv/dialogs/about.h
-    DSView/pv/dialogs/search.h
     DSView/pv/dock/dsotriggerdock.h
     DSView/pv/view/trace.h
     DSView/pv/view/selectableitem.h
@@ -502,26 +516,12 @@ set(DSView_HEADERS
     DSView/pv/view/decodetrace.h
     DSView/pv/widgets/decodergroupbox.h
     DSView/pv/widgets/decodermenu.h
-    DSView/pv/config/appconfig.h
-    DSView/pv/appcontrol.h
     DSView/pv/dstimer.h
     DSView/pv/eventobject.h
-    DSView/pv/ZipMaker.h
-    DSView/pv/data/decode/annotationrestable.h
-    DSView/pv/data/decode/decoderstatus.h
     DSView/pv/dock/protocolitemlayer.h
-    DSView/pv/ui/msgbox.h
-    DSView/pv/ui/dscombobox.h
-    DSView/pv/dsvdef.h
-    DSView/pv/dialogs/applicationpardlg.h
     DSView/pv/dock/keywordlineedit.h
     DSView/pv/dock/searchcombobox.h
     DSView/pv/dialogs/decoderoptionsdlg.h
-    DSView/pv/utility/encoding.h
-    DSView/pv/utility/path.h
-    DSView/pv/utility/array.h
-    DSView/pv/deviceagent.h
-    DSView/pv/ui/fn.h
     DSView/pv/ui/xtoolbutton.h
     DSView/pv/storejob.h
     DSView/pv/remote/remoteconnection.h
@@ -584,6 +584,7 @@ set(libsigrokdecode4DSL_SOURCES
     libsigrokdecode4DSL/exception.c
     libsigrokdecode4DSL/instance.c
     libsigrokdecode4DSL/log.c
+    libsigrokdecode4DSL/match.c
     libsigrokdecode4DSL/session.c
     libsigrokdecode4DSL/util.c
     libsigrokdecode4DSL/version.c
@@ -642,6 +643,9 @@ if(WIN32)
             DSView/pv/winnativewidget.h
             DSView/pv/winshadow.h
         )
+    # USB hotplug, libusb has none on Windows.
+    list(APPEND libsigrok4DSL_SOURCES libsigrok4DSL/win32/hotplug_win.c)
+    add_definitions(-DHAVE_EXTERN_INIT)
 endif()
 
 if(Qt5Core_FOUND)
@@ -664,10 +668,6 @@ if(NOT DISABLE_WERROR)
         add_definitions(-Werror)
 endif()
 
-set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
-set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c99")
-
-
 include_directories(
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -678,7 +678,7 @@ include_directories(
 #===============================================================================
 #= Release flags
 #-------------------------------------------------------------------------------
-set(CMAKE_CXX_FLAGS "-Wall -Wextra")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra")
 set(CMAKE_BUILD_TYPE Release)
 set(CMAKE_CXX_FLAGS_DEBUG "-g")
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
@@ -702,6 +702,8 @@ set(DSVIEW_LINK_LIBS
 if(WIN32)
     # Workaround for a MinGW linking issue.
     list(APPEND PULSEVIEW_LINK_LIBS "-llzma -llcms2")
+    # CM_Register_Notification() for USB hotplug.
+    list(APPEND DSVIEW_LINK_LIBS cfgmgr32)
 endif()
 
 add_executable(${PROJECT_NAME}
@@ -716,10 +718,28 @@ add_executable(${PROJECT_NAME}
 
 target_link_libraries(${PROJECT_NAME} ${DSVIEW_LINK_LIBS})
 
+# A static Qt (MXE) links only the default platform plugin; --headless needs
+# the offscreen one as well. Shared builds load it from the plugin folder.
+if(Qt6Core_FOUND AND TARGET Qt6::QOffscreenIntegrationPlugin)
+    get_target_property(DS_QT_CORE_TYPE Qt6::Core TYPE)
+    if(DS_QT_CORE_TYPE STREQUAL "STATIC_LIBRARY")
+        qt_import_plugins(${PROJECT_NAME} INCLUDE Qt6::QOffscreenIntegrationPlugin)
+    endif()
+endif()
+
 if(WIN32)
 # Pass -mwindows so that no "DOS box" will open when PulseView is started.
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-mwindows")
 endif()
+
+#===============================================================================
+#= dsview-ctl: command line client for the control interface
+#
+# A console program (no -mwindows), so scripts can read its output on Windows
+# too. It only needs Qt Core and Network; see doc/control-interface.md.
+#-------------------------------------------------------------------------------
+add_executable(dsview-ctl DSView/tools/dsview-ctl.cpp)
+target_link_libraries(dsview-ctl ${QT_CTL_LIBRARIES})
 
 if(ENABLE_COTIRE)
     include(cotire)
@@ -747,6 +767,7 @@ if(WIN32)
     set(CPACK_PACKAGE_VENDOR "DreamSourceLab")
     set(CPACK_NSIS_INSTALLED_ICON_NAME "DSView.exe")
     install(TARGETS ${PROJECT_NAME} DESTINATION .)
+    install(TARGETS dsview-ctl DESTINATION .)
     install(DIRECTORY DSView/res DESTINATION .)
     install(DIRECTORY DSView/demo DESTINATION .)
     install(DIRECTORY lang DESTINATION .)
@@ -759,23 +780,54 @@ if(WIN32)
 else()
     # Install the executable.
     install(TARGETS ${PROJECT_NAME} DESTINATION bin)
+    install(TARGETS dsview-ctl DESTINATION bin)
     install(DIRECTORY DSView/res DESTINATION share/DSView)
     install(DIRECTORY DSView/demo DESTINATION share/DSView)
     install(FILES DSView/icons/logo.svg DESTINATION share/DSView RENAME logo.svg)
     install(FILES DSView/icons/logo.svg DESTINATION share/icons/hicolor/scalable/apps RENAME dsview.svg)
     install(FILES DSView/icons/logo.svg DESTINATION share/pixmaps RENAME dsview.svg)
+    # PNG for the AppImage's .DirIcon, which appimagetool can't make from SVG.
+    install(FILES DSView/icons/dsview-256.png DESTINATION share/icons/hicolor/256x256/apps RENAME dsview.png)
 
     if(CMAKE_SYSTEM_NAME MATCHES "Linux")
-        install(FILES DSView/DSView.desktop DESTINATION /usr/share/applications RENAME dsview.desktop)
+        install(FILES DSView/DSView.desktop DESTINATION /usr/share/applications RENAME io.github.schildkroet.dsview.desktop)
+        install(FILES DSView/io.github.schildkroet.dsview.appdata.xml DESTINATION /usr/share/metainfo)
+        # The .dsl capture type the desktop entry claims. shared-mime-info's
+        # dpkg trigger runs update-mime-database for it.
+        install(FILES DSView/io.github.schildkroet.dsview.mime.xml DESTINATION /usr/share/mime/packages RENAME io.github.schildkroet.dsview.xml)
 
         add_compile_definitions(_DEFAULT_SOURCE)
 
+        # USB access for DreamSourceLab devices: uaccess for the user at the
+        # local seat, plus DSVIEW_UDEV_GROUP for access without a local login
+        # (DSView --headless over SSH or from a service). The group differs
+        # between distributions: plugdev on Debian/Ubuntu, uucp on Arch.
+        # Empty installs a uaccess-only rule. The rule needs its 60- prefix:
+        # uaccess only works in a rule that runs before 73-seat-late.rules.
+        # DreamSourceLab.rules holds the uaccess-only rule; the installed one
+        # adds the group, if there is one.
+        set(DSVIEW_UDEV_GROUP "plugdev" CACHE STRING
+            "Group given access to DreamSourceLab USB devices next to uaccess (plugdev on Debian/Ubuntu, uucp on Arch); empty for uaccess only")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS DSView/DreamSourceLab.rules)
+        file(READ DSView/DreamSourceLab.rules DS_UDEV_RULE)
+        if(NOT DSVIEW_UDEV_GROUP STREQUAL "")
+            if(NOT DSVIEW_UDEV_GROUP MATCHES "^[a-z_][a-z0-9_-]*$")
+                message(FATAL_ERROR "DSVIEW_UDEV_GROUP \"${DSVIEW_UDEV_GROUP}\" is not a valid group name.")
+            endif()
+            string(REPLACE "SUBSYSTEM==" "# ${DSVIEW_UDEV_GROUP}: for access without a local login, e.g. DSView --headless over\n# SSH or from a service; add the user to the group (sudo usermod -aG ${DSVIEW_UDEV_GROUP} USER).\nSUBSYSTEM=="
+                DS_UDEV_RULE "${DS_UDEV_RULE}")
+            string(REPLACE "TAG+=\"uaccess\"" "TAG+=\"uaccess\", GROUP=\"${DSVIEW_UDEV_GROUP}\", MODE=\"0660\""
+                DS_UDEV_RULE "${DS_UDEV_RULE}")
+        endif()
+        file(WRITE ${CMAKE_BINARY_DIR}/60-dreamsourcelab.rules "${DS_UDEV_RULE}")
+        message(STATUS "udev rule group: ${DSVIEW_UDEV_GROUP}")
+
         if(IS_DIRECTORY /usr/lib/udev/rules.d)
-            install(FILES DSView/DreamSourceLab.rules DESTINATION /usr/lib/udev/rules.d RENAME 60-dreamsourcelab.rules)
+            install(FILES ${CMAKE_BINARY_DIR}/60-dreamsourcelab.rules DESTINATION /usr/lib/udev/rules.d)
         elseif(IS_DIRECTORY /lib/udev/rules.d)
-            install(FILES DSView/DreamSourceLab.rules DESTINATION /lib/udev/rules.d RENAME 60-dreamsourcelab.rules)
+            install(FILES ${CMAKE_BINARY_DIR}/60-dreamsourcelab.rules DESTINATION /lib/udev/rules.d)
         elseif(IS_DIRECTORY /etc/udev/rules.d)
-            install(FILES DSView/DreamSourceLab.rules DESTINATION /etc/udev/rules.d RENAME 60-dreamsourcelab.rules)
+            install(FILES ${CMAKE_BINARY_DIR}/60-dreamsourcelab.rules DESTINATION /etc/udev/rules.d)
         endif()
 
         # Also ship a copy alongside the app itself (share/DSView, same as the
@@ -785,6 +837,8 @@ else()
         # an AppImage user has access to. MainFrame::show_driver_hint_once()
         # looks for it here to give AppImage users a one-time copy-paste fix
         # when the system-wide rule (installed above) isn't present.
+        # This copy is for any distribution (the AppImage runs on all of
+        # them), so it is the uaccess-only rule.
         install(FILES DSView/DreamSourceLab.rules DESTINATION share/DSView)
 
     endif()
@@ -794,6 +848,23 @@ else()
 
     install(DIRECTORY libsigrokdecode4DSL/decoders DESTINATION share/libsigrokdecode4DSL)
     install(DIRECTORY lang DESTINATION share/DSView)
+endif()
+
+#===============================================================================
+#= Uninstall: `sudo make uninstall`, in the source root (wrapper) or in the
+#= build folder, or `sudo cmake --build build --target uninstall`.
+#= Removes what the last install from this build folder put on the system;
+#= see CMake/cmake_uninstall.cmake.in. Windows has the installer's own.
+#-------------------------------------------------------------------------------
+
+if(NOT WIN32)
+    configure_file(
+        ${PROJECT_SOURCE_DIR}/CMake/cmake_uninstall.cmake.in
+        ${PROJECT_BINARY_DIR}/cmake_uninstall.cmake
+        @ONLY)
+    add_custom_target(uninstall
+        COMMAND ${CMAKE_COMMAND} -P ${PROJECT_BINARY_DIR}/cmake_uninstall.cmake
+        COMMENT "Removing the installed DSView files")
 endif()
 
 #===============================================================================
@@ -815,8 +886,11 @@ set(CPACK_SOURCE_GENERATOR "TGZ")
 # takes effect without requiring a reboot or manual `udevadm` invocation.
 # CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA is ignored by every generator except DEB,
 # so this is safe to set unconditionally.
+# prerm clears the Python caches in the decoder folder, which would otherwise
+# keep dpkg from removing it.
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
     "${CMAKE_CURRENT_SOURCE_DIR}/DSView/packaging/debian/postinst"
+    "${CMAKE_CURRENT_SOURCE_DIR}/DSView/packaging/debian/prerm"
     "${CMAKE_CURRENT_SOURCE_DIR}/DSView/packaging/debian/postrm"
 )
 
@@ -829,6 +903,37 @@ set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
 if(Qt6Core_FOUND)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins | libqt6gui6t64")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
+endif()
+
+# The .deb built by `make deb` (cpack -G DEB in the build folder):
+# - installs under /usr, whatever CMAKE_INSTALL_PREFIX `make install` uses
+#   (the maintainer scripts and the udev and desktop install() rules above
+#   assume it);
+# - lists the libraries it needs, found by dpkg-shlibdeps (package dpkg-dev);
+# - has the maintainer given with -DDS_DEB_MAINTAINER="Name <mail>", else
+#   -DCPACK_PACKAGE_CONTACT (as the CI workflow does), else a placeholder:
+#   CPack refuses to build a .deb without a maintainer.
+if(CMAKE_SYSTEM_NAME MATCHES "Linux")
+    set(DS_DEB_MAINTAINER "" CACHE STRING
+        "Maintainer field of the .deb: Name <mail>. Default: CPACK_PACKAGE_CONTACT, else a placeholder")
+    if(DS_DEB_MAINTAINER)
+        set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${DS_DEB_MAINTAINER}")
+    elseif(NOT CPACK_PACKAGE_CONTACT AND NOT CPACK_DEBIAN_PACKAGE_MAINTAINER)
+        set(CPACK_DEBIAN_PACKAGE_MAINTAINER "DSView local build <dsview@localhost>")
+    endif()
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_DEBIAN_PACKAGE_NAME "dsview")
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION "electronics")
+    set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/Schildkroet/DSView")
+    set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
+"GUI for DreamSourceLab logic analyzers and oscilloscopes
+DSView controls DreamSourceLab instruments (DSLogic, DSCope) and shows,
+measures and decodes the captured signals. This is the Schildkroet fork,
+built from source.")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
 endif()
 
 include(CPack)

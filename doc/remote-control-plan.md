@@ -371,7 +371,7 @@ Decoder changes are allowed only while stopped, as in the GUI.
 | `:MEASure:<type>? CHAN<n>` | DSO measurement values. Types: FREQuency, PERiod, PDUTy, NDUTy, PCOunt, RISE, FALL, PWIDth, NWIDth, BURSt, AMPLitude, VHIGh, VLOW, VRMS, VMEan, VPP, VMAX, VMIN, POVershoot, NOVershoot (`DSO_MEASURE_TYPE`) | **New:** compute on demand. Today the values exist only as a side effect of painting (`_mValid` is set in `paint_mid`, through `compute_soft_measure`), so this needs a `DsoSignal::measure_value(type)` that computes when the value is stale. |
 | `:MEASure:HISTogram? CHAN<n>,VALue\|PERiod` | Histogram dialog | **New:** move `compute()` out of the dialog into the data layer. Block reply. |
 | `:MEASure:PHASe\|DELay\|SKEW? CHAN<a>,CHAN<b>` | Channel-to-channel measure dialog | **New:** same extraction |
-| `:SEARch:PATTern "<pattern>"` / `?` | Search dialog pattern (characters per channel) | **New:** `SearchDock::set_pattern(map)`, which skips `dialogs::Search` and updates the label |
+| `:SEARch:PATTern "<pattern>"` / `?` | Search dialog pattern (characters per channel) | **New:** `SearchDock::set_pattern(map)`, which skips `dialogs::Search` and updates the label (since replaced, see the end) |
 | `:SEARch:NEXT?`, `:SEARch:PREVious?` | Next / previous buttons | `SearchDock::on_next` / `on_previous`. Returns the hit sample, or `-1`. |
 
 #### Analysis (TrigBar menus)
@@ -604,6 +604,23 @@ What differs from the plan, and why.
 - Setting a device option to its current value does nothing instead of asking the driver.
 - Stream mode: a channel change is refused only if it adds channels over the limit, operation and channel mode
   changes keep the chosen channels, and a capture with too many channels on is refused.
+
+**Changes after merging Schildkroet's master** (which brought its own control interface, `pv/control`):
+
+- Both interfaces share the toolbar and dock helpers. `SamplingBar` keeps one set: `sample_rate_choices()`,
+  `duration_choices()`, `select_sample_rate()` and `select_duration()` (which now commit the setting to the
+  device outside a capture), `select_device()`, and `apply_device_options(allow_zero_adj)`; the remote
+  interface's wrapper with the options messages is `change_device_options()`. `StoreSession::SetExportTarget()`
+  replaces `SetFileName()` and `SetExportFormat()`.
+- The trigger dock no longer shows message boxes, so its prompt switch is gone. `:TRIGger:TYPE` uses the dock's
+  three-way mode (`set_control_mode()`), and refuses with the dock's own reason.
+- The search bar was rewritten (events, states, buses, conditions). `:SEARch:CHANnel<n>` edits the first
+  pattern of the new query, `:SEARch:QUERy` takes the whole query as JSON, and `:SEARch:NEXT?` / `PREVious?`
+  run the new search engine on a worker thread.
+- `:SYSTem:OPTion` gained the new application options, with a colour type; `warnofMultiTrig` went away with
+  the warning it controlled.
+- The decoder list export and `:DECoder<n>:DATA?` share one table writer, which now takes the separator and
+  sample range of the export dialog.
 
 **Not tested.** The demo device covers almost everything, but these need hardware and were only checked for
 their error paths: calibration (DSCope), the DSO trigger settings, `:CHANnel<n>:AUTO`, and the 32-channel

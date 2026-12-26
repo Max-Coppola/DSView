@@ -23,8 +23,10 @@
 #define LANG_RESOURCE_H
 
 #include <map>
+#include <set>
 #include <vector>
 #include <QString>
+#include <QTranslator>
 #include <string>
 #include "string_ids.h"
 #include <mutex>
@@ -100,16 +102,30 @@ private:
     void load_page(Lang_resource_page &p);
 
     void load_page(Lang_resource_page &p, QString file);
+    bool first_miss(int page_id, const char *str_id);
  
 private:
     std::vector<Lang_resource_page*> _pages;
     Lang_resource_page    *_current_page;
     int     _cur_lang;
     std::map<std::string, int> _query_decoders;
+    std::set<std::string> _reported_misses;
     mutable std::mutex  _mutex;  
 };
 
 #define S_ID(id) #id
 #define L_S(pid,sid,dv) (LangResource::Instance()->get_lang_text((pid), (sid), (dv)))
+
+// Gives Qt's standard dialog buttons (OK, Cancel, Yes, No, ...) DSView's own
+// texts in the current language. Qt's translations are only loaded for
+// Chinese, so the buttons were English in German. Installed once, it follows
+// language changes.
+class StandardButtonTranslator : public QTranslator
+{
+public:
+    QString translate(const char *context, const char *source_text,
+                      const char *disambiguation = nullptr, int n = -1) const override;
+    bool isEmpty() const override;
+};
 
 #endif

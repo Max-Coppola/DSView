@@ -210,13 +210,13 @@ bool DevMode::switch_mode(int mode)
 
     QString iconPath = GetIconPath();
 
-    _session->stop_capture();            
-    _session->session_save();                                    
+    _session->stop_capture();
+    _session->session_save();
     _session->switch_work_mode(mode);
 
     auto *mode_name = get_mode_name(mode);
     QString icon_fname = iconPath + "/" + QString::fromLocal8Bit(mode_name->_logo);
-    
+
     _mode_btn->setIcon(QIcon(icon_fname));
     int cur_mode = mode_name->_mode;
 
@@ -246,7 +246,7 @@ void DevMode::on_close()
         assert(false);
     }
 
-    if (_bFile && MsgBox::Confirm(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_CLOSE_DEVICE), "Are you sure to close the device?"))){
+    if (_bFile && MsgBox::Confirm(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_CLOSE_DEVICE), "Are you sure you want to remove this device?"))){
         _session->close_file(_device_agent->handle());
     }
 }

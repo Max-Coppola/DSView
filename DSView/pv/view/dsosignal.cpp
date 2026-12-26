@@ -688,7 +688,7 @@ QString DsoSignal::get_measure(enum DSO_MEASURE_TYPE type)
         case DSO_MS_PCNT:
             if (_level_valid)
                 mString = (_pcount > 1000000 ? QString::number((double)_pcount/1000000.0, 'f', 6) + "M" :
-                           _pcount > 1000 ? QString::number((double)_pcount/1000.0, 'f', 3) + "K" : QString::number((double)_pcount, 'f', 0));
+                           _pcount > 1000 ? QString::number((double)_pcount/1000.0, 'f', 3) + "k" : QString::number((double)_pcount, 'f', 0));
             else
                 mString = mNone;
             break;
@@ -961,9 +961,9 @@ void DsoSignal::update_measure()
             if (total_channels == 1 && _data->is_file()){
                 total_channels++;
             }
-            
+
             const double tfactor = (total_channels / enabled_channels) * SR_GHZ(1) * 1.0 / samplerate;
- 
+
             double samples = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
             _period = ((count == 0) ? 0 : samples / count) * tfactor;
 
@@ -1320,7 +1320,8 @@ void DsoSignal::paint_trace(QPainter &p,
         // Zoomed in far enough that samples are clearly apart: mark each
         // one. The last point is only an interpolated clip at the right edge
         // when the loop broke there, so it gets no dot.
-        if (pixels_per_sample >= SampleDotMinSpacing) {
+        if (AppConfig::Instance().appOptions.showSamplePoints &&
+            pixels_per_sample >= SampleDotMinSpacing) {
             const QPointF *dots_end = point;
             if (clipped)
                 dots_end--;
@@ -2016,9 +2017,9 @@ QString DsoSignal::get_voltage(double v, int p, bool scaled)
 
 QString DsoSignal::get_time(double t)
 {
-    QString str = (abs(t) > 1000000000 ? QString::number(t/1000000000, 'f', 2) + "S" :
-                   abs(t) > 1000000 ? QString::number(t/1000000, 'f', 2) + "mS" :
-                   abs(t) > 1000 ? QString::number(t/1000, 'f', 2) + "uS" : QString::number(t, 'f', 2) + "nS");
+    QString str = (abs(t) > 1000000000 ? QString::number(t/1000000000, 'f', 2) + "s" :
+                   abs(t) > 1000000 ? QString::number(t/1000000, 'f', 2) + "ms" :
+                   abs(t) > 1000 ? QString::number(t/1000, 'f', 2) + QString(QChar(0x03BC)) + "s" : QString::number(t, 'f', 2) + "ns");
     return str;
 }
 

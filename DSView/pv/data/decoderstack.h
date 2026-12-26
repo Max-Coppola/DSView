@@ -25,6 +25,7 @@
 
 #include <libsigrokdecode.h>
 #include <list>
+#include <vector>
 #include <boost/optional.hpp>
 #include <QObject>
 #include <QString>
@@ -55,6 +56,7 @@ namespace decode {
 class Annotation;
 class Decoder;
 class RowData;
+struct AnnotationSpan;
 }
 
 class DecoderStack;
@@ -113,6 +115,12 @@ public:
 		const decode::Row &row, uint64_t start_sample,
 		uint64_t end_sample);
 
+    // See RowData::get_annotation_spans().
+    bool get_annotation_spans(
+        std::vector<pv::data::decode::AnnotationSpan> &dest,
+        const decode::Row &row, uint64_t start_sample, uint64_t end_sample,
+        double samples_per_pixel, double merge_pixels, bool merge_instants);
+
     uint64_t get_annotation_index(
         const decode::Row &row, uint64_t start_sample);
     uint64_t get_max_annotation(const decode::Row &row);
@@ -132,7 +140,24 @@ public:
 
 
     bool list_row_title(int row, QString &title);
-	 
+
+    // Every annotation row, also those the protocol table hides, for the
+    // control interface. Only while the stack isn't decoding: a new decode
+    // clears the annotations and their texts on the decode thread.
+    std::vector<decode::Row> all_rows();
+    uint64_t row_annotation_count(const decode::Row &row);
+    bool row_annotation(const decode::Row &row, uint64_t index, decode::Annotation &ann);
+
+    inline DecoderStatus *decoder_status(){
+        return _decoder_status;
+    }
+
+    // Changes, unique across all stacks, whenever the annotations are
+    // cleared for a new decode.
+    inline uint64_t generation(){
+        return _generation;
+    }
+
 	void clear();
     void init();
 	uint64_t get_max_sample_count();
@@ -223,6 +248,7 @@ private:
     int             _progress;
     bool            _is_decoding;
     uint64_t        _result_count;
+    volatile uint64_t _generation;
 
 	friend class DecoderStackTest::TwoDecoderStack;
 };

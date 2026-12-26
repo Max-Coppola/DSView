@@ -42,9 +42,13 @@ struct AnnotationTableRow
 
 // Writes decoded annotations as the protocol list export does: a header
 // "Id,Time[ns],<row titles>", then one line per start sample with the
-// first annotation text of each row that starts there. progress gets
-// 0..100 and may be empty; a set cancel flag stops the table early.
+// first annotation text of each row that starts there. Only annotations
+// between the samples start and end (clipped to the data) are written.
+// Fields holding the separator, a quote or a line break are quoted, RFC
+// 4180 style. progress gets 0..100 and may be empty; a set cancel flag
+// stops the table early.
 void write_annotation_table(DecoderStack *stack, const std::vector<AnnotationTableRow> &rows,
+                            const QString &separator, uint64_t start, uint64_t end,
                             QTextStream &out, std::function<void(int)> progress,
                             volatile bool *cancel);
 

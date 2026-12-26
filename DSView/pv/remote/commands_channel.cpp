@@ -70,7 +70,7 @@ static sr_channel* enabled_analog_probe(CommandContext &ctx)
 static void set_probes_enabled(AppHandles &app, const std::vector<int> &indexes, bool enable, bool all)
 {
     QString error;
-    bool ok = app.sampling_bar->apply_device_options([&](QString &err){
+    bool ok = app.sampling_bar->change_device_options([&](QString &err){
         std::vector<sr_channel*> probes = device_probes(app);
         std::vector<bool> next;
         for (sr_channel *p : probes)
@@ -184,7 +184,7 @@ static void set_probe_option(AppHandles &app, sr_channel *probe, int key, GVaria
 {
     g_variant_ref_sink(value);
     QString error;
-    bool ok = app.sampling_bar->apply_device_options([&](QString &err){
+    bool ok = app.sampling_bar->change_device_options([&](QString &err){
         if (!app.device->set_config(key, value, probe, NULL)){
             err = "the device refused the value";
             return false;

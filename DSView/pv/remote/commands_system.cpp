@@ -297,9 +297,8 @@ void register_system_commands(CommandRegistry &r)
             return;
         require_saved(ctx, 1);
 
-        QString error;
-        if (!app.sampling_bar->select_device(list[index].handle, &error))
-            throw ScpiException(SCPI_SETTINGS_CONFLICT, error);
+        if (!app.sampling_bar->select_device(list[index].handle))
+            throw ScpiException(SCPI_SETTINGS_CONFLICT, "the device could not be opened");
     }, [](CommandContext &ctx){
         int active = -1;
         device_list(ctx.app(), active);

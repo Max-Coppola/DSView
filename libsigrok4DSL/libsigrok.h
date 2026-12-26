@@ -517,6 +517,13 @@ struct sr_output {
     const struct sr_dev_inst *sdi;
 
 	/**
+	 * The channels to write, in data order. If NULL, the channels of
+	 * sdi are used. This lets the frontend export channels that belong
+	 * to more than one device, as in logic stacking.
+	 */
+	GSList *channels;
+
+	/**
 	 * An optional parameter which the frontend can pass in to the
 	 * output module. How the string is interpreted is entirely up to
 	 * the module.
@@ -1096,6 +1103,11 @@ enum sr_config_option_id
 
 	/** Manually entered sample rate as supplement for external clock mode */
 	SR_CONF_EXT_SAMPLERATE = 50008,
+
+	/** Recorded acquisition limit and optional trigger timing for a file device.
+	 *  GVariant type (tbxbt): limit, has timestamp, signed epoch milliseconds,
+	 *  has position, trigger sample index. Older recordings can omit fields. */
+	SR_CONF_FILE_ACQUISITION = 50009,
 
 	SR_CONF_LOOP_MODE = 60001,
 };

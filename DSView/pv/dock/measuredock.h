@@ -73,6 +73,16 @@ struct cursor_opt_info
     view::Cursor    *cursor;
 };
 
+// A row of the cursor list for the search or trigger cursor: no delete
+// button, and the button in the cursor's own colour.
+struct marker_opt_info
+{
+    QPushButton     *goto_bt;
+    QLabel          *info_label;
+    view::Cursor    *cursor;
+    QColor          color;      // the button's colour, as last set
+};
+
 struct row_list_item
 {
     std::vector<cursor_row_info>   _dist_row_list;
@@ -115,6 +125,9 @@ private:
     void adjusLabelSize();
     void adjust_form_size(QWidget *wid);
     row_list_item* get_mode_rows();
+    void set_marker_btn_color(QPushButton *btn, QColor color);
+    // Updates the search and trigger cursor rows; true if a text changed.
+    bool update_marker_info();
 
 public:
     // The distance and edge rows, for the remote interface. Cursors are
@@ -152,6 +165,7 @@ public slots:
     void cursor_moving();
     void reCalc();
     void measure_updated();
+    void marker_cursors_changed();
 
 private:
     SigSession *_session;
@@ -183,6 +197,7 @@ private:
     QGroupBox       *_cursor_groupBox;
 
     row_list_item   _mode_rows[MODE_ROWS_LENGTH];
+    std::vector<marker_opt_info> _marker_row_list; // after the numbered cursors
 
     QLabel *_channel_label;
     QLabel *_edge_label;

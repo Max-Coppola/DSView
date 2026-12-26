@@ -96,6 +96,22 @@
         "text": "Cancel"
     },
     {
+        "id": "IDS_DLG_OK",
+        "text": "OK"
+    },
+    {
+        "id": "IDS_DLG_YES",
+        "text": "Yes"
+    },
+    {
+        "id": "IDS_DLG_NO",
+        "text": "No"
+    },
+    {
+        "id": "IDS_DLG_CLOSE",
+        "text": "Close"
+    },
+    {
         "id": "IDS_DLG_RELOAD_CALIBRATION_RESULTS",
         "text": "Reloading the previous calibration results... Please wait a moment."
     },
@@ -177,7 +193,7 @@
     },
     {
         "id": "IDS_DLG_DBV_RANGE",
-        "text": "DBV Range: "
+        "text": "dBV Range: "
     },
     {
         "id": "IDS_DLG_FFT_OPTIONS",
@@ -209,7 +225,7 @@
     },
     {
         "id": "IDS_DLG_SUBSTRACT",
-        "text": "Substract"
+        "text": "Subtract"
     },
     {
         "id": "IDS_DLG_MULTIPLY",
@@ -321,15 +337,15 @@
     },
     {
         "id": "IDS_DLG_US",
-        "text": "uS"
+        "text": "µs"
     },
     {
         "id": "IDS_DLG_MS",
-        "text": "mS"
+        "text": "ms"
     },
     {
         "id": "IDS_DLG_S",
-        "text": "S"
+        "text": "s"
     },
     {
         "id": "IDS_DLG_TRIGGER_POSITION",
@@ -490,7 +506,7 @@
     {
         "id": "IDS_DLG_SERIAL_TRIGGER",
         "text": "Serial Trigger"
-    },   
+    },
     {
         "id": "IDS_DLG_STAGE_TRIGGER",
         "text": "Stage Trigger"
@@ -498,10 +514,10 @@
     {
         "id": "IDS_DLG_SERIAL_NOTE_LABEL",
         "text": "X: Don't care\n0: Low level\n1: High level\nR: Rising edge\nF: Falling edge\nC: Rising/Falling edge"
-    },  
+    },
     {
         "id": "IDS_DLG_DATA_BITS",
-        "text": "Data Bits"
+        "text": "Data Bits: "
     },
     {
         "id": "IDS_DLG_INV",
@@ -510,6 +526,10 @@
     {
         "id": "IDS_DLG_COUNTER",
         "text": "Counter"
+    },
+    {
+        "id": "IDS_DLG_COUNTER_LABEL",
+        "text": "Counter: "
     },
     {
         "id": "IDS_DLG_CONTIGUOUS",
@@ -553,7 +573,7 @@
     },
     {
         "id": "IDS_DLG_DEL_GROUP",
-        "text": "Del Group"
+        "text": "Delete Group"
     },
     {
         "id": "IDS_DLG_SET_CHANNEL_COLOUR",
@@ -574,6 +594,14 @@
     {
         "id": "IDS_DLG_ADD_Y_CURSOR",
         "text": "Add Y-cursor"
+    },
+    {
+        "id": "IDS_DLG_DELETE_DATA_BEFORE_CURSOR",
+        "text": "Delete data before cursor %1"
+    },
+    {
+        "id": "IDS_DLG_DELETE_DATA_AFTER_CURSOR",
+        "text": "Delete data after cursor %1"
     },
     {
         "id": "IDS_DLG_AUTO_ROLL",
@@ -606,7 +634,7 @@
     {
         "id": "IDS_DLG_FALLING",
         "text": "Falling: "
-    },   
+    },
     {
         "id": "IDS_DLG_Edges_1",
         "text": "Edges: "
@@ -693,7 +721,7 @@
     },
     {
         "id": "IDS_DLG_TRIG_DISPLAY_MIDDLE",
-        "text": "Trig pos display at the middle"
+        "text": "Show trigger position in the middle"
     },
     {
         "id": "IDS_DLG_DISPLAY_PROFILE_IN_BAR",
@@ -708,12 +736,20 @@
         "text": "Do not ask to save captured data"
     },
     {
+        "id": "IDS_DLG_TOOLBAR_ICON_SIZE",
+        "text": "Toolbar icon size"
+    },
+    {
+        "id": "IDS_DLG_ICON_SIZE_AUTO",
+        "text": "Automatic"
+    },
+    {
         "id": "IDS_DLG_SERIAL_HEX",
-        "text": "Hex :"
+        "text": "Hex:"
     },
     {
         "id": "IDS_DLG_SERIAL_INPUT_AS_HEX",
-        "text": "Input with hex format"
+        "text": "Input in hex format"
     },
     {
         "id": "IDS_DLG_USE_ABORT_DATA_REPEAT",
@@ -745,7 +781,7 @@
     },
     {
         "id": "IDS_DLG_DATA_OUT_OFF_RANGE",
-        "text": "Data out off range"
+        "text": "Data out of range"
     },
     {
         "id": "IDS_DLG_START_CURSOR",
@@ -809,7 +845,7 @@
     },
     {
         "id": "IDS_FFT_WINDOW_FLATTOP",
-        "text": "Flat_top"
+        "text": "Flat top"
     },
     {
         "id": "IDS_FFT_MODE_LINEARRSM",
@@ -842,5 +878,881 @@
     {
         "id": "IDS_DLG_VERTICAL_SCROLL_ACTION_VERTICAL_SCROLL",
         "text": "Scroll"
+    },
+    {
+        "id": "IDS_DLG_DSO_PERSISTENCE",
+        "text": "Persistence (fade-out time)"
+    },
+    {
+        "id": "IDS_DLG_OFF",
+        "text": "Off"
+    },
+    {
+        "id": "IDS_DLG_SNAP_VSCROLL",
+        "text": "Snap scrolling to channels"
+    },
+    {
+        "id": "IDS_DLG_GROUP_LOGIC_COLORS",
+        "text": "Logic trace colors"
+    },
+    {
+        "id": "IDS_DLG_HIGH_LEVEL_COLOR",
+        "text": "High level color"
+    },
+    {
+        "id": "IDS_DLG_LOW_LEVEL_COLOR",
+        "text": "Low level color"
+    },
+    {
+        "id": "IDS_DLG_FILL_LOGIC_HIGH",
+        "text": "Shade high levels"
+    },
+    {
+        "id": "IDS_DLG_FILL_COLOR",
+        "text": "Fill color"
+    },
+    {
+        "id": "IDS_DLG_RESET_COLORS",
+        "text": "Reset colors"
+    },
+    {
+        "id": "IDS_DLG_SHOW_SAMPLE_POINTS",
+        "text": "Show sample points when zoomed in"
+    },
+    {
+        "id": "IDS_DLG_SIGNAL_LINE_WIDTH",
+        "text": "Signal line width"
+    },
+    {
+        "id": "IDS_DLG_CHANNEL_DIVIDER",
+        "text": "Channel divider line"
+    },
+    {
+        "id": "IDS_DLG_GROUP_WAVEFORM_VIEW",
+        "text": "Waveform view"
+    },
+    {
+        "id": "IDS_DLG_CURSOR_DELTA_BAND",
+        "text": "Time between cursors (1-2, 3-4, ...)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_CONDITION",
+        "text": "Add condition"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_OR",
+        "text": "Add alternative (or)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_ADD_SIGNAL",
+        "text": "Add signal"
+    },
+    {
+        "id": "IDS_DLG_SRCH_AN_EVENT",
+        "text": "An event"
+    },
+    {
+        "id": "IDS_DLG_SRCH_A_STATE",
+        "text": "A state"
+    },
+    {
+        "id": "IDS_DLG_SRCH_BOUNDARY",
+        "text": "Boundary event:"
+    },
+    {
+        "id": "IDS_DLG_SRCH_BUSY",
+        "text": "Stop the capture to search."
+    },
+    {
+        "id": "IDS_DLG_SRCH_BUS_LABEL",
+        "text": "%1 (bus, %2 bits)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CANCELLED",
+        "text": "Search stopped."
+    },
+    {
+        "id": "IDS_DLG_SRCH_CHANGED",
+        "text": "The data changed during the search."
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_COUNT",
+        "text": "Count %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_DELTA",
+        "text": "Δ %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_DURATION",
+        "text": "Duration"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COL_TIME",
+        "text": "Time"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CONDITION",
+        "text": "Condition %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_CONDITIONS",
+        "text": "Conditions (all must hold)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_COUNT",
+        "text": "%1 matches"
+    },
+    {
+        "id": "IDS_DLG_SRCH_DURATION_MAX",
+        "text": "and at most"
+    },
+    {
+        "id": "IDS_DLG_SRCH_DURATION_MIN",
+        "text": "Lasting at least"
+    },
+    {
+        "id": "IDS_DLG_SRCH_EDIT",
+        "text": "Edit the search"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BADVALUE",
+        "text": "\"%1\" is not a valid bus value."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BUS",
+        "text": "There is no parallel decoder named \"%1\"."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_BUSWIDE",
+        "text": "Bus %1 has more than 64 bits."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CHANNEL",
+        "text": "Channel %1 has no data."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CHANNELVALUE",
+        "text": "\"%1\" is not a channel value. Use 0, 1, X, R, F or C."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_CONFLICT",
+        "text": "Channel %1 has conflicting values."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_COUNT",
+        "text": "\"%1\" is not a valid count."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_DURATION",
+        "text": "The minimum duration is longer than the maximum."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_DURING",
+        "text": "\"During the match\" needs a state to find."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EDGECOMPARE",
+        "text": "\"%1\": edges can't be compared."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EDGESTATE",
+        "text": "A state can't contain edges (R, F, C or changes)."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EMPTYPATTERN",
+        "text": "A pattern has no signals."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_EMPTYVALUE",
+        "text": "The value of %1 is missing."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_IN_CONDITION",
+        "text": "Condition %1: %2"
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_MANY",
+        "text": "There are more than 8 conditions."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOBOUNDARY",
+        "text": "No boundary event is given."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOCONDITION",
+        "text": "A pattern has only don't-care values."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_NOPATTERN",
+        "text": "Nothing to look for is given."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_QUERY",
+        "text": "The search is malformed."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_RANGE",
+        "text": "\"%1\": the range is reversed."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_RATE",
+        "text": "Times need a sample rate."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_TIME",
+        "text": "\"%1\" is not a valid time."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_TOOWIDE",
+        "text": "\"%1\" does not fit the bus."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_UNIT",
+        "text": "\"%1\" needs a unit: s, ms, us, ns or sa (samples)."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_UNMAPPED",
+        "text": "\"%1\" needs a bus bit that has no channel."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_WINDOW",
+        "text": "The time window is empty."
+    },
+    {
+        "id": "IDS_DLG_SRCH_E_XCOMPARE",
+        "text": "\"%1\": X can't be used in a comparison."
+    },
+    {
+        "id": "IDS_DLG_SRCH_FIND",
+        "text": "Find"
+    },
+    {
+        "id": "IDS_DLG_SRCH_FROM",
+        "text": "from"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_ANY",
+        "text": "any"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_BUS",
+        "text": "0x21XX, 0b10XR, !=FF, 10..1F, changes"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_CHANNEL",
+        "text": "0, 1, X, R, F or C"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HINT_TIME",
+        "text": "e.g. 100ns"
+    },
+    {
+        "id": "IDS_DLG_SRCH_LIMIT",
+        "text": "Stopped after %1 matches."
+    },
+    {
+        "id": "IDS_DLG_SRCH_LIST",
+        "text": "Results"
+    },
+    {
+        "id": "IDS_DLG_SRCH_MISSING",
+        "text": "%1 (missing)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NEXT",
+        "text": "Next match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NONE",
+        "text": "No matches"
+    },
+    {
+        "id": "IDS_DLG_SRCH_NONEXT",
+        "text": "No matches after the cursor."
+    },
+    {
+        "id": "IDS_DLG_SRCH_NOPREV",
+        "text": "No matches before the cursor."
+    },
+    {
+        "id": "IDS_DLG_SRCH_ONE",
+        "text": "1 match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_OR",
+        "text": "or"
+    },
+    {
+        "id": "IDS_DLG_SRCH_POSITION",
+        "text": "%1 of %2"
+    },
+    {
+        "id": "IDS_DLG_SRCH_PREVIOUS",
+        "text": "Previous match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_ATLEAST",
+        "text": "occurs at least"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_ATMOST",
+        "text": "occurs at most"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_EXACTLY",
+        "text": "occurs exactly"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_NEVER",
+        "text": "never holds"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_NONE",
+        "text": "does not occur"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_OCCURS",
+        "text": "occurs"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_SOMETIME",
+        "text": "holds at some point"
+    },
+    {
+        "id": "IDS_DLG_SRCH_Q_THROUGHOUT",
+        "text": "holds throughout"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_CONDITION",
+        "text": "Remove condition"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_OR",
+        "text": "Remove alternative"
+    },
+    {
+        "id": "IDS_DLG_SRCH_REMOVE_SIGNAL",
+        "text": "Remove this signal"
+    },
+    {
+        "id": "IDS_DLG_SRCH_RUN",
+        "text": "Search"
+    },
+    {
+        "id": "IDS_DLG_SRCH_RUNNING",
+        "text": "Searching... %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SETUP",
+        "text": "Set up a search..."
+    },
+    {
+        "id": "IDS_DLG_SRCH_STALE",
+        "text": "old data"
+    },
+    {
+        "id": "IDS_DLG_SRCH_STATS",
+        "text": "%1: min %2, mean %3, max %4"
+    },
+    {
+        "id": "IDS_DLG_SRCH_STOP",
+        "text": "Stop"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SUMMARY_CONDITIONS",
+        "text": "%1 condition(s)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_SUMMARY_STATE",
+        "text": "state %1"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TIMES",
+        "text": "times"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TITLE",
+        "text": "Search"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TO",
+        "text": "to"
+    },
+    {
+        "id": "IDS_DLG_SRCH_TOOMUCH",
+        "text": "Stopped: a window holds too many events. Narrow the search."
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_DURING",
+        "text": "during the match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_END",
+        "text": "relative to the match end"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_SINCE",
+        "text": "since the previous boundary event"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_START",
+        "text": "relative to the match start"
+    },
+    {
+        "id": "IDS_DLG_SRCH_W_UNTIL",
+        "text": "until the next boundary event"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_TITLE",
+        "text": "Syntax"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_CHANNELS",
+        "text": "Channel values"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_LEVELS",
+        "text": "low, high"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_DONTCARE",
+        "text": "don't care"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_EDGES",
+        "text": "rising, falling edge"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_EITHER",
+        "text": "either edge"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_TIMES",
+        "text": "Times"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_UNITS",
+        "text": "s, ms, us, ns, ps"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_NEGATIVE",
+        "text": "before the match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_SAMPLES",
+        "text": "samples"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_BUSES",
+        "text": "Bus values (D0 is the LSB)"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_HEX",
+        "text": "hexadecimal; an X digit is four don't-care bits"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_BINARY",
+        "text": "binary: 0, 1, X, R, F or C per bit"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_NOTEQUAL",
+        "text": "not this value"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_COMPARE",
+        "text": "compares the value"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_RANGE",
+        "text": "range, both ends included"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_CHANGES",
+        "text": "any bit changes"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCHING",
+        "text": "How patterns match"
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_LEVELS",
+        "text": "Levels alone match where they become true."
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_EDGES",
+        "text": "With edges, a pattern matches where its edges happen while its levels hold."
+    },
+    {
+        "id": "IDS_DLG_SRCH_HELP_MATCH_WINDOWS",
+        "text": "Time windows include both ends. Start one at 1sa to leave out the match itself."
+    },
+    {
+        "id": "IDS_DLG_EXPORT_SEPARATOR",
+        "text": "Separator: "
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_COMMA",
+        "text": "Comma ( , )"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_SEMICOLON",
+        "text": "Semicolon ( ; )"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_TAB",
+        "text": "Tab"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_PIPE",
+        "text": "Pipe ( | )"
+    },
+    {
+        "id": "IDS_DLG_SEPARATOR_SPACE",
+        "text": "Space"
+    },
+    {
+        "id": "IDS_DLG_EXPORT_BETWEEN_CURSORS",
+        "text": "Only between cursors: "
+    },
+    {
+        "id": "IDS_DLG_EXPORT_RANGE_NEED_CURSORS",
+        "text": "Place at least two cursors on the waveform to use this."
+    },
+    {
+        "id": "IDS_DLG_CURSOR_BAND_SHADE",
+        "text": "Shade area between cursors"
+    },
+    {
+        "id": "IDS_DLG_COPY_ANNOTATION",
+        "text": "Copy annotation text"
+    },
+    {
+        "id": "IDS_DLG_COPY_ANNOTATION_WITH_ROW",
+        "text": "Copy with row name"
+    },
+    {
+        "id": "IDS_DLG_TIME_BAR",
+        "text": "Time bar (whole capture, above the ruler)"
+    },
+    {
+        "id": "IDS_DLG_ABSOLUTE",
+        "text": "Absolute"
+    },
+    {
+        "id": "IDS_DLG_CH_DELAY",
+        "text": "Delay (rise)"
+    },
+    {
+        "id": "IDS_DLG_CH_MEASURE",
+        "text": "Channel-to-channel measure"
+    },
+    {
+        "id": "IDS_DLG_CH_NEED_DIFF",
+        "text": "Select two different channels."
+    },
+    {
+        "id": "IDS_DLG_CH_NEED_TWO",
+        "text": "Select two DSO channels."
+    },
+    {
+        "id": "IDS_DLG_CH_PHASE",
+        "text": "Phase"
+    },
+    {
+        "id": "IDS_DLG_CH_SKEW",
+        "text": "Skew (fall)"
+    },
+    {
+        "id": "IDS_DLG_DIFFERENTIATE",
+        "text": "Differentiate"
+    },
+    {
+        "id": "IDS_DLG_FILTER_WIDTH",
+        "text": "Filter window (samples)"
+    },
+    {
+        "id": "IDS_DLG_HIGHPASS",
+        "text": "High pass"
+    },
+    {
+        "id": "IDS_DLG_HISTOGRAM",
+        "text": "Histogram / Jitter"
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_CHANNEL",
+        "text": "No enabled DSO channel selected."
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_DATA",
+        "text": "No captured data. Run an acquisition first."
+    },
+    {
+        "id": "IDS_DLG_HIST_NO_JITTER",
+        "text": "Not enough edges for jitter analysis."
+    },
+    {
+        "id": "IDS_DLG_HIST_PERIOD",
+        "text": "Period distribution (jitter)"
+    },
+    {
+        "id": "IDS_DLG_HIST_VALUE",
+        "text": "Value distribution"
+    },
+    {
+        "id": "IDS_DLG_INTEGRATE",
+        "text": "Integrate"
+    },
+    {
+        "id": "IDS_DLG_LOWPASS",
+        "text": "Low pass"
+    },
+    {
+        "id": "IDS_DLG_REF_CLEAR",
+        "text": "Clear all"
+    },
+    {
+        "id": "IDS_DLG_REF_OPTIONS",
+        "text": "Reference Waveforms"
+    },
+    {
+        "id": "IDS_DLG_REF_SAVE",
+        "text": "Save reference"
+    },
+    {
+        "id": "IDS_DLG_REF_STORED",
+        "text": "Stored references"
+    },
+    {
+        "id": "IDS_DLG_SQRT",
+        "text": "Sqrt"
+    },
+    {
+        "id": "IDS_DLG_SQUARE",
+        "text": "Square"
+    },
+    {
+        "id": "IDS_DLG_UNIT",
+        "text": "Unit"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN",
+        "text": "Count time from"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN_TRIGGER",
+        "text": "Trigger"
+    },
+    {
+        "id": "IDS_DLG_TIME_ORIGIN_START",
+        "text": "Capture start"
+    },
+    {
+        "id": "IDS_DLG_ACC_BUS_PATTERN",
+        "text": "Pattern the bus value sets"
+    },
+    {
+        "id": "IDS_DLG_ACC_CHANNELS",
+        "text": "%1, channels %2 to %3"
+    },
+    {
+        "id": "IDS_DLG_ACC_LOGIC",
+        "text": "How the patterns combine"
+    },
+    {
+        "id": "IDS_DLG_ACC_MATCH",
+        "text": "%1, comparison"
+    },
+    {
+        "id": "IDS_DLG_ACC_SERIAL_HEX",
+        "text": "Data value in hex"
+    },
+    {
+        "id": "IDS_DLG_ACC_STAGE",
+        "text": "Stage %1: %2"
+    },
+    {
+        "id": "IDS_DLG_ACC_STAGE_TAB",
+        "text": "Stage %1"
+    },
+    {
+        "id": "IDS_DLG_BUS_ACQUIRING",
+        "text": "Bus trigger editing is unavailable during acquisition."
+    },
+    {
+        "id": "IDS_DLG_BUS_APPLY",
+        "text": "Apply"
+    },
+    {
+        "id": "IDS_DLG_BUS_CHANGED",
+        "text": "The bus mapping changed. Check the decoder channels and try again."
+    },
+    {
+        "id": "IDS_DLG_BUS_CLEAR",
+        "text": "Clear"
+    },
+    {
+        "id": "IDS_DLG_BUS_CLEAR_HELP",
+        "text": "Set this bus's data channels to don't care in the selected trigger pattern."
+    },
+    {
+        "id": "IDS_DLG_BUS_CONFIGURE",
+        "text": "Configure a Parallel decoder to enter a bus trigger value."
+    },
+    {
+        "id": "IDS_DLG_BUS_CONFLICT",
+        "text": "Two bus bits require different levels on the same channel."
+    },
+    {
+        "id": "IDS_DLG_BUS_CUSTOM",
+        "text": "Custom"
+    },
+    {
+        "id": "IDS_DLG_BUS_CUSTOM_HELP",
+        "text": "Current bits contain edges or don't-care values. Enter hex to replace them with levels."
+    },
+    {
+        "id": "IDS_DLG_BUS_DONT_CARE",
+        "text": "Don't care"
+    },
+    {
+        "id": "IDS_DLG_BUS_EDGES",
+        "text": "Replaces %1 edge conditions on data channels with levels."
+    },
+    {
+        "id": "IDS_DLG_BUS_EDGES_ONE",
+        "text": "Replaces 1 edge condition on a data channel with a level."
+    },
+    {
+        "id": "IDS_DLG_BUS_EMPTY",
+        "text": "Assign at least one data channel in the parallel decoder."
+    },
+    {
+        "id": "IDS_DLG_BUS_INVALID",
+        "text": "Enter a hexadecimal value, for example 0xA5."
+    },
+    {
+        "id": "IDS_DLG_BUS_NAME",
+        "text": "%1 (%2 bits)"
+    },
+    {
+        "id": "IDS_DLG_BUS_NO_TRIGGER",
+        "text": "All of this bus's channels are on secondary analyzers, which can't trigger."
+    },
+    {
+        "id": "IDS_DLG_BUS_PARTIAL",
+        "text": "Only the master analyzer can trigger, so the trigger ignores %1 and fires regardless of their levels. The hex value shows 0 for ignored bits."
+    },
+    {
+        "id": "IDS_DLG_BUS_PATTERN0",
+        "text": "Pattern 0"
+    },
+    {
+        "id": "IDS_DLG_BUS_PATTERN1",
+        "text": "Pattern 1"
+    },
+    {
+        "id": "IDS_DLG_BUS_RANGE",
+        "text": "The value is too large for this bus."
+    },
+    {
+        "id": "IDS_DLG_BUS_SELECT_STAGE",
+        "text": "Select an active stage trigger."
+    },
+    {
+        "id": "IDS_DLG_BUS_SIMPLE",
+        "text": "Sets the simple trigger of the bus channels:"
+    },
+    {
+        "id": "IDS_DLG_BUS_STAGE_TARGET",
+        "text": "Sets the bus channels in stage %1:"
+    },
+    {
+        "id": "IDS_DLG_BUS_TARGET",
+        "text": "Bus values apply to simple triggers and active stage patterns."
+    },
+    {
+        "id": "IDS_DLG_BUS_TITLE",
+        "text": "Parallel bus"
+    },
+    {
+        "id": "IDS_DLG_BUS_UNAVAILABLE",
+        "text": "A mapped channel is disabled or unavailable in the current device mode."
+    },
+    {
+        "id": "IDS_DLG_BUS_UNMAPPED",
+        "text": "Unassigned bus bits must be zero, as in the decoder."
+    },
+    {
+        "id": "IDS_DLG_BUS_VALUE",
+        "text": "Bus hex value"
+    },
+    {
+        "id": "IDS_DLG_BUS_VALUE_HELP",
+        "text": "Hex value (optional 0x prefix). Applying replaces data-channel triggers only."
+    },
+    {
+        "id": "IDS_DLG_CONTIGUOUS_HELP",
+        "text": "The matches must be on consecutive samples, for example a level that lasts that many samples."
+    },
+    {
+        "id": "IDS_DLG_COUNTER_HELP",
+        "text": "How many matches the stage needs before the next stage, or the trigger, follows."
+    },
+    {
+        "id": "IDS_DLG_HEADER_KEYS",
+        "text": "Up and Down choose a channel. Set its trigger with R (rising edge), F (falling edge), 1 (high), 0 (low) or C (rising or falling edge); X clears it."
+    },
+    {
+        "id": "IDS_DLG_HEADER_NAME",
+        "text": "Channels"
+    },
+    {
+        "id": "IDS_DLG_LOGIC_HELP",
+        "text": "How the two patterns combine: both must match (And) or either one (Or)."
+    },
+    {
+        "id": "IDS_DLG_MATCH_HELP",
+        "text": "==: the pattern matches when the channels show it. !=: when they don't."
+    },
+    {
+        "id": "IDS_DLG_TRIGGER_MODES_NEED_DSLOGIC",
+        "text": "The advanced and serial triggers need a DSLogic."
+    },
+    {
+        "id": "IDS_DLG_TRIGGER_MODES_NO_STREAM",
+        "text": "Stream mode has only the simple trigger."
+    },
+    {
+        "id": "IDS_DLG_TRIG_CLEAR_ALL",
+        "text": "Clear all"
+    },
+    {
+        "id": "IDS_DLG_TRIG_CLEAR_ALL_HELP",
+        "text": "Remove every channel's trigger condition."
+    },
+    {
+        "id": "IDS_DLG_TRIG_ITEM",
+        "text": "%1: %2"
+    },
+    {
+        "id": "IDS_DLG_TRIG_MORE",
+        "text": "%1 and %2 more"
+    },
+    {
+        "id": "IDS_DLG_TRIG_NONE",
+        "text": "No trigger: the capture starts at once."
+    },
+    {
+        "id": "IDS_DLG_TRIG_SUMMARY",
+        "text": "Triggers on %1."
+    },
+    {
+        "id": "IDS_DLG_DSO_AUTO_CHANNEL",
+        "text": "Channel of the auto trigger"
+    },
+    {
+        "id": "IDS_DLG_DSO_HOLDOFF_UNIT",
+        "text": "Unit of the hold off time"
     }
 ]

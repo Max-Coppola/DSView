@@ -1,7 +1,7 @@
 [
     {
         "id": "IDS_MSG_OK",
-        "text": "Ok"
+        "text": "OK"
     },
     {
         "id": "IDS_MSG_SKIP",
@@ -85,19 +85,19 @@
     },
     {
         "id": "IDS_MSG_NO_DECODER_DEL",
-        "text": "Has no decoder to remove!"
+        "text": "There is no decoder to remove!"
     },
     {
         "id": "IDS_MSG_DECODER_CONFIRM_DEL_ALL",
-        "text": "Are you sure to remove all decoder?"
+        "text": "Are you sure you want to remove all decoders?"
     },
     {
         "id": "IDS_MSG_DECODER_CONFIRM_DEL",
-        "text": "Are you sure to remove this decoder?"
+        "text": "Are you sure you want to remove this decoder?"
     },
     {
         "id": "IDS_MSG_CLOSE_DEVICE",
-        "text": "Are you sure to remove this device?"
+        "text": "Are you sure you want to remove this device?"
     },
     {
         "id": "IDS_MSG_SET_DEF_CAL_SETTING",
@@ -105,11 +105,11 @@
     },
     {
         "id": "IDS_MSG_ALL_CHANNEL_DISABLE",
-        "text": "All channel disabled! Please enable at least one channel."
+        "text": "All channels are disabled! Please enable at least one channel."
     },
     {
         "id": "IDS_MSG_MAX_CHANNEL_COUNT_WARNING",
-        "text": "Current mode only suppport max {0} channels!"
+        "text": "The current mode supports at most {0} channels!"
     },
     {
         "id": "IDS_MSG_TRI_SET_ISSUE",
@@ -117,7 +117,7 @@
     },
     {
         "id": "IDS_MSG_CHANGE_HOR_TRI_POS_FAIL",
-        "text": "Change horiz trigger position failed!"
+        "text": "Change horizontal trigger position failed!"
     },
     {
         "id": "IDS_MSG_CHANGE_TRI_HOLDOFF_TIME_FAIL",
@@ -141,7 +141,7 @@
     },
     {
         "id": "IDS_MSG_PLEASE_INSERT_CURSOR",
-        "text": "Please insert cursor before using cursor measure."
+        "text": "Please insert a cursor before using cursor measurement."
     },
     {
         "id": "IDS_MSG_SEARCH",
@@ -149,7 +149,7 @@
     },
     {
         "id": "IDS_MSG_NO_SAMPLE_DATA",
-        "text": "No Sample data!"
+        "text": "No sample data!"
     },
     {
         "id": "IDS_MSG_SEARCH_AT_START",
@@ -169,19 +169,19 @@
     },
     {
         "id": "IDS_MSG_STREAM_NO_AD_TRIGGER",
-        "text": "Stream Mode Don't Support Advanced Trigger!"
+        "text": "Stream mode doesn't support the advanced trigger!"
     },
     {
         "id": "IDS_MSG_AD_TRIGGER_NEED_HARDWARE",
-        "text": "Advanced Trigger need DSLogic Hardware Support!"
+        "text": "The advanced trigger needs DSLogic hardware support!"
     },
     {
         "id": "IDS_MSG_SET_TRI_MULTI_CHANNEL",
-        "text": "Trigger setted on multiple channels!\nCapture will Only triggered when all setted channels fullfill at one sample"
+        "text": "Trigger is set on multiple channels!\nCapture will only be triggered when all of these channels match at the same sample."
     },
     {
         "id": "IDS_MSG_NOT_SHOW_AGAIN",
-        "text": "Not Show Again"
+        "text": "Don't Show Again"
     },
     {
         "id": "IDS_MSG_CLEAR_TRIG",
@@ -216,6 +216,22 @@
         "text": "Memory is not enough for this sample!\nPlease reduce the sample depth!"
     },
     {
+        "id": "IDS_MSG_DELETE_DATA_BEFORE_CURSOR",
+        "text": "Delete the captured data before cursor %1?"
+    },
+    {
+        "id": "IDS_MSG_DELETE_DATA_AFTER_CURSOR",
+        "text": "Delete the captured data after cursor %1?"
+    },
+    {
+        "id": "IDS_MSG_DELETE_DATA_INFO",
+        "text": "This cannot be undone. Cursors in the deleted part are removed. The trigger, the other cursors and the decoders move with the data that stays."
+    },
+    {
+        "id": "IDS_MSG_DELETE_DATA_NO_MEMORY",
+        "text": "Not enough memory to delete the data. Nothing was changed."
+    },
+    {
         "id": "IDS_MSG_PACKET_ERROR",
         "text": "Packet Error"
     },
@@ -229,7 +245,7 @@
     },
     {
         "id": "IDS_MSG_DATA_OVERFLOW_DET",
-        "text": "USB bandwidth can not support current sample rate!\nPlease reduce the sample rate!"
+        "text": "USB bandwidth cannot support the current sample rate!\nPlease reduce the sample rate!"
     },
     {
         "id": "IDS_MSG_UNDEFINED_ERROR",
@@ -237,7 +253,7 @@
     },
     {
         "id": "IDS_MSG_UNDEFINED_ERROR_DET",
-        "text": "Not expected error!"
+        "text": "Unexpected error!"
     },
     {
         "id": "IDS_MSG_STORESESS_SAVESTART_ERROR1",
@@ -269,11 +285,11 @@
     },
     {
         "id": "IDS_MSG_STORESESS_SAVEPROC_ERROR1",
-        "text": "Failed to create zip file,malloc error."
+        "text": "Failed to create zip file. Malloc error."
     },
     {
         "id": "IDS_MSG_STORESESS_SAVEPROC_ERROR2",
-        "text": "Failed to create zip file,please check write permission of this path."
+        "text": "Failed to create zip file. Please check the write permission of this path."
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTSTART_ERROR1",
@@ -285,7 +301,7 @@
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTSTART_ERROR3",
-        "text": "No set file name."
+        "text": "No file name set."
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTSTART_ERROR4",
@@ -293,11 +309,11 @@
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTPROC_ERROR1",
-        "text": "data type don't support."
+        "text": "Data type not supported."
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTPROC_ERROR2",
-        "text": "buffer malloc failed."
+        "text": "Buffer malloc failed."
     },
     {
         "id": "IDS_MSG_SAVE_FILE",
@@ -309,7 +325,7 @@
     },
     {
         "id": "IDS_MSG_STORESESS_EXPORTPROC_ERROR2",
-        "text": "buffer malloc failed."
+        "text": "Buffer malloc failed."
     },
     {
         "id": "IDS_MSG_EXPORT_DATA",
@@ -321,7 +337,7 @@
     },
     {
         "id": "IDS_MSG_DECODERSTACK_DECODE_DATA_ERROR",
-        "text": "At least one of selected channels are not enabled."
+        "text": "At least one of the selected channels is not enabled."
     },
     {
         "id": "IDS_MSG_DECODERSTACK_DECODE_STACK_ERROR",
@@ -337,7 +353,7 @@
     },
     {
         "id": "IDS_MSG_NO_DATA",
-        "text": "Has no data!"
+        "text": "No data!"
     },
     {
         "id": "IDS_MSG_TO_SWITCH_DEVICE",
@@ -369,7 +385,7 @@
     },
     {
         "id": "IDS_MSG_TO_CLEAR_LOG",
-        "text": "Are you sure to clear log file?"
+        "text": "Are you sure you want to clear the log file?"
     },
     {
         "id": "IDS_MSG_DEVICE_SPEED_TOO_LOW",
@@ -377,7 +393,7 @@
     },
     {
         "id": "IDS_MSG_FIRMWARE_NOT_EXIST",
-        "text": "Error: Firmware file is not exist!"
+        "text": "Error: Firmware file does not exist!"
     },
     {
         "id": "IDS_MSG_DEVICE_USB_IO_ERROR",
@@ -385,7 +401,7 @@
     },
     {
         "id": "IDS_MSG_DATA_RANGE_ERROR",
-        "text": "Data range is error!"
+        "text": "Invalid data range!"
     },
     {
         "id": "IDS_MSG_DATA_RANGE_HAVE_NO_DATA",
@@ -394,5 +410,21 @@
     {
         "id": "IDS_MSG_NO_DECODED_RESULT",
         "text": "No data to export!"
+    },
+    {
+        "id": "IDS_MSG_DRIVER_HINT_LINUX",
+        "text": "DreamSourceLab hardware needs a udev rule granting USB access, which was not found on this system. Create /etc/udev/rules.d/60-dreamsourcelab.rules with the following line, then run 'sudo udevadm control --reload-rules':\n\nSUBSYSTEM==\"usb\", ATTRS{idVendor}==\"2a0e\", TAG+=\"uaccess\""
+    },
+    {
+        "id": "IDS_MSG_DRIVER_HINT_LINUX_BUNDLED",
+        "text": "DreamSourceLab hardware needs a udev rule granting USB access, which was not found on this system (this is normal when running the AppImage). To install it, run:\n\nsudo cp \"%1\" /etc/udev/rules.d/60-dreamsourcelab.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb"
+    },
+    {
+        "id": "IDS_MSG_DRIVER_HINT_TITLE",
+        "text": "Hardware driver note"
+    },
+    {
+        "id": "IDS_MSG_DRIVER_HINT_WIN",
+        "text": "DreamSourceLab hardware needs a WinUSB driver to be recognized by Windows. If your device does not appear in the device list, install a WinUSB driver for it (for example with the free 'Zadig' tool), then reconnect the device."
     }
 ]

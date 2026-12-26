@@ -34,6 +34,7 @@
 #include <chrono>
 #include <QTimer>
 #include "dstimer.h"
+#include "control/controlhost.h"
 
 class QAction;
 class QMenuBar;
@@ -78,6 +79,10 @@ namespace remote {
 class RemoteController;
 }
  
+namespace control {
+class ControlServer;
+}
+ 
 //The mainwindow,referenced by MainFrame
 //TODO: create graph view,toolbar,and show device list
 class MainWindow : 
@@ -85,7 +90,8 @@ class MainWindow :
     public ISessionCallback,
     public IMainForm,
     public ISessionDataGetter,
-    public IMessageListener
+    public IMessageListener,
+    public control::IControlHost
 {
 	Q_OBJECT
 
@@ -172,6 +178,7 @@ private:
     void update_toolbar_view_status();
     void calc_min_height();    
     void update_title_bar_text();
+    void apply_toolbar_icon_size();
 
     //json operation
 private:
@@ -214,6 +221,15 @@ private:
 
     //IMessageListener
     void OnMessage(int msg) override;
+
+    //control::IControlHost
+    bool control_open_file(const QString &path) override;
+    bool control_load_config(const QString &path) override;
+    bool control_store_config(const QString &path) override;
+    QString control_default_config() override;
+    ISessionDataGetter *control_session_data() override;
+    void control_quit() override;
+    void control_switch_mode(int mode) override;
 
 private: 
 	pv::view::View          *_view;
@@ -268,6 +284,7 @@ private:
     bool            _is_auto_switch_device;
     high_resolution_clock::time_point _last_key_press_time;
     bool            _is_save_confirm_msg;
+    bool            _control_quitting;
     QString         _pattern_mode;
     QWidget         *_frame;
     DsTimer         _delay_prop_msg_timer;
@@ -278,6 +295,7 @@ private:
     int         _key_value;
     bool        _key_vaild;
 
+    control::ControlServer  *_control_server;
     remote::RemoteController *_remote;
     QString     _remote_status;
 };

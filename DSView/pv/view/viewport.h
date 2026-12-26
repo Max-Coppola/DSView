@@ -80,6 +80,8 @@ public:
     static const double MinorDragRateUp;
     static const double DragDamping;
     static const int SnapMinSpace = 10;
+    // A right-button drag shorter than this is a click, not a zoom.
+    static const int ClickMaxDrag = 2;
     static const int WaitLoopTime = 400;
     static const int MousePointerClearance = 25;
     static const int MouseEdgeClearance = 3;
@@ -155,7 +157,23 @@ private:
     void paintSignals(QPainter& p, QColor fore, QColor back);
     void paintProgress(QPainter& p, QColor fore, QColor back);
     void paintMeasure(QPainter &p, QColor fore, QColor back);
+
+    // One measurement of the measurement box: label and value on a line,
+    // and an optional sample count on a line of its own below.
+    struct MeasureRow {
+        QString label;
+        QString value;
+        QString extra;
+        QColor  colour;
+    };
+    // The floating measurement's balloon beside the mouse, shared by the
+    // manual measurements (edge count, edge to edge) so they all look alike.
+    void paintMeasureBalloon(QPainter &p, QColor fore, QColor back,
+                             const std::vector<MeasureRow> &rows);
     void paintCursors(QPainter &p);
+    bool show_annotation_menu(const QPoint &pos);
+    void paintCursorBands(QPainter &p);
+    void paintCursorDeltas(QPainter &p, QColor fore, QColor back);
     void paint_ref_waves(QPainter &p);
     void paintYScaleBadge(QPainter &p, QColor fore, QColor back);
 
@@ -165,6 +183,10 @@ private:
     void start_trigger_timer(int msec);
     void get_captured_progress(double &progress, int &progress100);
     void set_action(ActionType action);
+
+    // Logic mode: on a right click near a cursor line, that cursor's menu.
+    // False when no cursor is near.
+    bool show_cursor_menu_at(const QPoint &pos);
 
     void onLogicMouseRelease(QMouseEvent *event);
     void onDsoMouseRelease(QMouseEvent *event);
@@ -193,6 +215,8 @@ private:
     QPixmap     _pixmap;
     QPixmap     _persist_pixmap;    // faded previous DSO frames (persistence)
     quint64     _persist_sig;       // view/channel state the ghosts belong to
+    double      _persist_scale = 1.0;   // horizontal mapping the ghosts were drawn with
+    qint64      _persist_x_offset = 0;
     QElapsedTimer _persist_clock;
     qint64      _persist_pending_ms;
     QMenu       *_cmenu;
@@ -240,9 +264,7 @@ private:
     uint64_t    _edge_falling;
     uint64_t    _edge_start;
     uint64_t    _edge_end;
-    QString     _em_rising;
-    QString     _em_falling;
-    QString     _em_edges;
+
 
     QTimer      _trigger_timer;
     bool        _is_checked_trig;

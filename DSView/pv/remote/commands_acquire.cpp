@@ -80,9 +80,7 @@ static void start_capture(CommandContext &ctx, bool instant)
     }
 
     QString error;
-    app.trigger_dock->set_prompts_enabled(false);
     bool ok = app.sampling_bar->start_capture_checked(instant, false, &error);
-    app.trigger_dock->set_prompts_enabled(true);
 
     if (!ok)
         throw ScpiException(SCPI_EXECUTION_ERROR, error);
@@ -115,10 +113,19 @@ static void reply_duration(CommandContext &ctx)
     ctx.reply_number(ctx.app().sampling_bar->selected_duration() / SR_SEC(1));
 }
 
+// The durations the sample count selector offers, in ns.
+static std::vector<double> duration_values(toolbars::SamplingBar *bar)
+{
+    std::vector<double> list;
+    for (const toolbars::SamplingBar::DurationChoice &c : bar->duration_choices())
+        list.push_back(c.duration);
+    return list;
+}
+
 static void reply_duration_list(CommandContext &ctx)
 {
     QStringList list;
-    for (double v : ctx.app().sampling_bar->duration_values())
+    for (double v : duration_values(ctx.app().sampling_bar))
         list.append(format_number(v / SR_SEC(1)));
     ctx.reply(list.join(","));
 }
@@ -225,7 +232,7 @@ void register_acquire_commands(CommandRegistry &r)
                 ctx.app().device->get_work_mode() == DSO ? "set by :TIMebase:SCALe in DSO mode" : "the sample rate can't be changed now");
 
         double v = ctx.number(0);
-        std::vector<uint64_t> rates = bar->sample_rate_values();
+        std::vector<uint64_t> rates = bar->sample_rate_choices();
         int i = round_up_index(rates, v);
         if (v <= 0 || i < 0 || !bar->select_sample_rate(rates[i]))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " Hz; see :ACQuire:SRATe:LIST?");
@@ -235,7 +242,7 @@ void register_acquire_commands(CommandRegistry &r)
 
     r.add(":ACQuire:SRATe:LIST", CMD_NEED_DEVICE, NULL, [](CommandContext &ctx){
         QStringList list;
-        for (uint64_t v : ctx.app().sampling_bar->sample_rate_values())
+        for (uint64_t v : ctx.app().sampling_bar->sample_rate_choices())
             list.append(format_int((qint64)v));
         ctx.reply(list.join(","));
     });
@@ -248,7 +255,7 @@ void register_acquire_commands(CommandRegistry &r)
             throw ScpiException(SCPI_SETTINGS_CONFLICT, "the capture length can't be changed now");
 
         double v = ctx.number(0);
-        std::vector<double> durations = bar->duration_values();
+        std::vector<double> durations = duration_values(bar);
         int i = round_up_index(durations, v * SR_SEC(1));
         if (v <= 0 || i < 0 || !bar->select_duration(durations[i]))
             throw ScpiException(SCPI_DATA_OUT_OF_RANGE, format_number(v) + " s; see :ACQuire:TIME:LIST?");
@@ -265,7 +272,7 @@ void register_acquire_commands(CommandRegistry &r)
 
         qint64 n = ctx.integer(0, 1, std::numeric_limits<qint64>::max());
         uint64_t rate = bar->selected_sample_rate();
-        std::vector<double> durations = bar->duration_values();
+        std::vector<double> durations = duration_values(bar);
         std::vector<uint64_t> counts;
         for (double d : durations)
             counts.push_back(toolbars::SamplingBar::sample_count_for(d, rate));
@@ -281,7 +288,7 @@ void register_acquire_commands(CommandRegistry &r)
         toolbars::SamplingBar *bar = ctx.app().sampling_bar;
         uint64_t rate = bar->selected_sample_rate();
         QStringList list;
-        for (double d : bar->duration_values())
+        for (double d : duration_values(bar))
             list.append(format_int((qint64)toolbars::SamplingBar::sample_count_for(d, rate)));
         ctx.reply(list.join(","));
     });

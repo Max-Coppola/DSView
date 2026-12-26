@@ -164,18 +164,6 @@
         "text": "&Language"
     },
     {
-        "id": "IDS_TOOLBAR_HELP_LANG_EN",
-        "text": "&English"
-    },
-    {
-        "id": "IDS_TOOLBAR_HELP_LANG_CN",
-        "text": "中文(&C)"
-    },
-    {
-        "id": "IDS_TOOLBAR_HELP_LANG_DE",
-        "text": "&Deutsch"
-    },
-    {
         "id": "IDS_TOOLBAR_HELP_ABOUT",
         "text": "&About..."
     },
@@ -194,6 +182,30 @@
     {
         "id": "IDS_TOOLBAR_HELP_LOG",
         "text": "L&og Options"
+    },
+    {
+        "id": "IDS_TOOLBAR_DSO_SPLIT",
+        "text": "Split"
+    },
+    {
+        "id": "IDS_TOOLBAR_GO_TRIG",
+        "text": "Trig Pos"
+    },
+    {
+        "id": "IDS_TOOLBAR_GO_TRIG_TIP",
+        "text": "Center the view on the trigger position, keeping the zoom"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_CHMEASURE",
+        "text": "Ch-Ch Measure"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_HISTOGRAM",
+        "text": "Histogram"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_REFERENCE",
+        "text": "Reference"
     }
 
 

@@ -138,9 +138,12 @@ void LogoBar::retranslateUi()
 
     _logo_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP), "Help"));
      _language->setTitle(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_LANG), "&Language"));
-    _action_en->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_LANG_EN), "English"));
-    _action_cn->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_LANG_CN), "中文"));
-    _action_de->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_LANG_DE), "Deutsch"));
+    // Each language under its own name, whatever the UI language, so anyone
+    // can find theirs. Not translated: the Chinese table had "German" in
+    // Chinese.
+    _action_en->setText(QStringLiteral("&English"));
+    _action_cn->setText(QString::fromUtf8("中文(&C)"));
+    _action_de->setText(QStringLiteral("&Deutsch"));
     _about->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_ABOUT), "&About..."));
     _manual->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_MANUAL), "&Manual..."));
     _issue->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_HELP_BUG), "&Bug Report"));
@@ -221,7 +224,7 @@ void LogoBar::on_actionManual_triggered()
 
 void LogoBar::on_actionIssue_triggered()
 {
-    QDesktopServices::openUrl(QUrl(QLatin1String("https://github.com/DreamSourceLab/DSView/issues")));
+    QDesktopServices::openUrl(QUrl(QLatin1String("https://github.com/Schildkroet/DSView/issues")));
 }
 
  void LogoBar::on_action_update()
@@ -335,7 +338,7 @@ void LogoBar::on_clear_log_file()
 {
     QFile qf(get_dsv_log_path());
     if (qf.exists()){
-        QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_TO_CLEAR_LOG), "Confirm!"));
+        QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_TO_CLEAR_LOG), "Are you sure you want to clear the log file?"));
         if (MsgBox::Confirm(strMsg)){
             dsv_clear_log_file();
 

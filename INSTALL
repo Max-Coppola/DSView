@@ -8,8 +8,8 @@ Requirements
  - gcc (>= 4.0)
  - g++
  - make
- - cmake >= 2.6
- - Qt >= 5.0 (Core, Gui, Widgets, Svg and Network)
+ - cmake >= 3.10
+ - Qt6 (Core, Gui, Widgets, Svg and Network); Qt5 (>= 5.0) is still supported as a fallback
  - libglib >= 2.32.0
  - zlib
  - libusb-1.0 >= 1.0.16
@@ -18,7 +18,6 @@ Requirements
  - libboost >= 1.42
  - libfftw3 >= 3.3
  - libpython > 3.2
- - libtool
  - pkg-config >= 0.22
 
 
@@ -29,8 +28,8 @@ Step1: Installing the requirements:
 please check your respective distro's package manager tool if you use other distros
 
 Debian/Ubuntu:
- $ sudo apt install git gcc g++ make cmake qt6-base-dev libqt6svg6-dev libglib2.0-dev zlib1g-dev \
- 	libusb-1.0-0-dev libboost-dev libfftw3-dev python3-dev libudev-dev pkg-config
+ $ sudo apt install git gcc g++ make cmake qt6-base-dev libqt6svg6-dev libgl1-mesa-dev \
+ 	libxkbcommon-dev libvulkan-dev libglib2.0-dev zlib1g-dev libusb-1.0-0-dev libboost-dev libfftw3-dev python3-dev libudev-dev pkg-config
  	 	
    How to install qt on ubuntu?
    	qt5: qtbase5-dev,libqt5svg5-dev
@@ -40,13 +39,13 @@ Debian/Ubuntu:
    arrows and window buttons from SVG files, and without its qsvg plugins those
    controls are simply not painted (the build and the startup log stay clean).
 
-Fedora (18, 19):
- $ sudo yum install git gcc g++ make cmake libtool pkgconfig glib2-devel \
+Fedora:
+ $ sudo yum install git gcc g++ make cmake pkgconfig glib2-devel \
    zlib-devel libudev-devel libusb1-devel \
    python3-devel qt6-qtbase-devel qt6-qtsvg-devel boost-devel libfftw3-devel
 
 Arch:
- $ pacman -S base-devel git cmake glib2 zlib libusb
+ $ pacman -S base-devel git cmake glib2 zlib libusb \
    python boost qt6-base qt6-svg fftw
    
 Mac:
@@ -68,16 +67,67 @@ Mac:
 
 
 Step2: Get the DSView source code
- $ git clone https://github.com/DreamSourceLab/DSView
+ $ git clone https://github.com/Schildkroet/DSView
 
 Step3: Building
- $ cmake .
- $ make 
+ $ make
  $ sudo make install
+
+ In-source builds (`cmake .`) are not supported. `make` configures and builds
+ in ./build (executable: build/bin/DSView). Without the wrapper:
+ $ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+ $ cmake --build build -j "$(nproc)"
+ $ sudo cmake --install build
+
+USB access (Linux)
+------------------
+
+The install puts a udev rule in place (60-dreamsourcelab.rules). It gives the
+user logged in at the machine access to the analyzer (uaccess), and members
+of one group access without a local login, for example DSView --headless
+over SSH. The group is plugdev by default (Debian, Ubuntu); set it for your
+distribution, or leave it empty for uaccess only:
+ $ cmake -S . -B build -DDSVIEW_UDEV_GROUP=uucp     (Arch Linux)
+ $ cmake -S . -B build -DDSVIEW_UDEV_GROUP=         (uaccess only)
+Then add the user to that group: sudo usermod -aG <group> USER
+
+Debian package (Debian, Ubuntu and derivatives)
+-----------------------------------------------
+
+Instead of `make install`, you can build a .deb and install it with apt:
+ $ sudo apt install dpkg-dev                 (once, for dpkg-shlibdeps)
+ $ make deb                                  (no sudo needed)
+ $ sudo apt install ./build/dsview_*.deb
+
+The package installs under /usr, and apt pulls in the libraries it needs.
+Take it off again with `sudo apt remove dsview`.
+If DSView was installed with `make install` before, remove that copy first
+(`sudo make uninstall`, below): the one in /usr/local is started otherwise.
+To put your own name in the package's Maintainer field:
+ $ cmake -S . -B build -DDS_DEB_MAINTAINER="Your Name <you@example.com>"
+ $ make deb
+
+Uninstalling
+------------
+
+Close DSView first, then, in the same source folder:
+ $ sudo make uninstall     remove everything `make install` put on the system
+ $ sudo make purge         the same, and delete your DSView settings too
+
+`uninstall` removes the files listed in build/install_manifest.txt, the
+Python caches in the decoder folder, and the DSView folders once empty.
+Anything it did not install (a decoder you added yourself, say) is kept and
+listed. Your settings (~/.config/DreamSourceLab/DSView.conf and
+~/.local/share/DreamSourceLab/DSView) stay, unless you use `purge`, which
+also removes those of the user behind sudo and root's.
+
+For an install made from another build folder, name its manifest:
+ $ sudo make uninstall MANIFEST=../old-tree/build/install_manifest.txt
+Without the wrapper: sudo cmake --build build --target uninstall
 
 See the following wiki page for more (OS-specific) instructions:
  http://sigrok.org/wiki/Building
  
 The latest source code:
- https://github.com/DreamSourceLab/DSView
+ https://github.com/Schildkroet/DSView
  

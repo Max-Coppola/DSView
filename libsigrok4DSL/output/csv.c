@@ -63,6 +63,17 @@ struct context {
  *  - Trigger support.
  */
 
+/* One logic sample, which is unitsize bytes long and may be shorter than
+ * a uint64_t: never read past its end. */
+static uint64_t logic_sample(const struct sr_datafeed_logic *logic, uint64_t i)
+{
+	uint64_t v = 0;
+	unsigned int n = logic->unitsize < sizeof(v) ? logic->unitsize : sizeof(v);
+
+	memcpy(&v, (const uint8_t *)logic->data + i, n);
+	return v;
+}
+
 static int init(struct sr_output *o, GHashTable *options)
 {
 	struct context *ctx = NULL;
@@ -92,7 +103,7 @@ static int init(struct sr_output *o, GHashTable *options)
     }
 
 	/* Get the number of channels, and the unitsize. */
-	for (l = o->sdi->channels; l; l = l->next) {
+	for (l = sr_output_channels(o); l; l = l->next) {
 		ch = l->data;
         if (ch->type != ctx->type)
 			continue;
@@ -116,7 +127,7 @@ static int init(struct sr_output *o, GHashTable *options)
 	/* Once more to map the enabled channels. */
     i = 0;
 
-	for (l = o->sdi->channels; l; l = l->next) {
+	for (l = sr_output_channels(o); l; l = l->next) {
 		ch = l->data;
         if (ch->type != ctx->type)
 			continue;
@@ -124,7 +135,8 @@ static int init(struct sr_output *o, GHashTable *options)
 			continue;
         ctx->channel_index[i] = ch->index;
         //ctx->mask |= (1 << ch->index);
-        ctx->mask |= (1 << i);
+        if (i < 64)
+            ctx->mask |= ((uint64_t)1 << i);
         range = ch->vdiv * ch->vfactor * DS_CONF_DSO_VDIVS;
         ctx->channel_unit[i] = (range >= 5000000) ? 1000000 :
                                 (range >= 5000) ? 1000 : 1;
@@ -156,7 +168,7 @@ static GString *gen_header(const struct sr_output *o)
 
 	/* Columns / channels */
     if (ctx->type == SR_CHANNEL_LOGIC)
-        num_channels = g_slist_length(o->sdi->channels);
+        num_channels = g_slist_length(sr_output_channels(o));
     else
         num_channels = ctx->num_enabled_channels;
     g_string_append_printf(header, "; Channels (%d/%d)\n",
@@ -176,7 +188,7 @@ static GString *gen_header(const struct sr_output *o)
 
     i = 0;
         
-    for (l = o->sdi->channels; l; l = l->next) {
+    for (l = sr_output_channels(o); l; l = l->next) {
         ch = l->data;
 
         if (ch->type != ctx->type)
@@ -200,7 +212,7 @@ static GString *gen_header(const struct sr_output *o)
         i++;
     }
 
-    if (o->sdi->channels)
+    if (sr_output_channels(o))
         /* Drop last separator. */
         g_string_truncate(header, header->len - 1);
     g_string_append_printf(header, "\n");
@@ -273,7 +285,7 @@ static int receive(const struct sr_output *o, const struct sr_datafeed_packet *p
             ctx->index++;
 
             if (packet->bExportOriginalData == 0){
-                if (ctx->index > 1 && (*(uint64_t *)(logic->data + i) & ctx->mask) == ctx->pre_data)
+                if (ctx->index > 1 && (logic_sample(logic, i) & ctx->mask) == ctx->pre_data)
                    continue;
             } 
             
@@ -305,7 +317,7 @@ static int receive(const struct sr_output *o, const struct sr_datafeed_packet *p
                 g_string_append_c(*out, c ? '1' : '0');
 			}
 			g_string_append_printf(*out, "\n");
-            ctx->pre_data = (*(uint64_t *)(logic->data + i) & ctx->mask);
+            ctx->pre_data = (logic_sample(logic, i) & ctx->mask);
 		}
 		break;
      case SR_DF_DSO:
@@ -341,10 +353,11 @@ static int receive(const struct sr_output *o, const struct sr_datafeed_packet *p
            *out = g_string_sized_new(512);
        }
 
-       int enalbe_channel_flags[8];
        int ch_num = 0;
+       int *enalbe_channel_flags =
+           g_new0(int, g_slist_length(sr_output_channels(o)) + 1);
 
-       for (l = o->sdi->channels; l; l = l->next){
+       for (l = sr_output_channels(o); l; l = l->next){
             ch = l->data;
             enalbe_channel_flags[ch_num++] = ch->enabled;
        }
@@ -385,6 +398,7 @@ static int receive(const struct sr_output *o, const struct sr_datafeed_packet *p
            g_string_truncate(*out, (*out)->len - 1);
            g_string_append_printf(*out, "\n");
        }
+       g_free(enalbe_channel_flags);
        break;
 	}
 

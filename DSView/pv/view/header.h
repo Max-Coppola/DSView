@@ -35,6 +35,7 @@ namespace pv {
 namespace view {
 
 class Trace;
+class LogicSignal;
 class View;
 
 //the left panel of main graph
@@ -63,9 +64,20 @@ private:
 	void leaveEvent(QEvent *event);
     void wheelEvent(QWheelEvent *event);
     void contextMenuEvent(QContextMenuEvent *event);
+    void keyPressEvent(QKeyEvent *event) override;
+    bool event(QEvent *event) override;
+    void focusInEvent(QFocusEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
+
+    // The logic channels, top to bottom, and the one the keyboard acts on.
+    std::vector<LogicSignal*> keyboard_signals();
+    LogicSignal *keyboard_signal(const std::vector<LogicSignal*> &signals_);
+    void ensure_visible(LogicSignal *signal);
 
     void changeName(QMouseEvent *event);
     void changeColor(QMouseEvent *event);
+    // _context_trace if it is still one of the view's traces, otherwise NULL
+    Trace* live_context_trace();
 
     //IUiWindow
     void UpdateLanguage() override;
@@ -102,6 +114,9 @@ private:
     std::list<std::pair<Trace*, int> > _drag_traces;
     Trace *_context_trace;
     bool    _mouse_is_down;
+    // Probe index of the channel the keyboard acts on, -1 for none yet. An
+    // index rather than a pointer, as the signals are rebuilt on reload.
+    int _key_channel;
 
     // Turns the sub-detent deltas of high-resolution wheels into whole steps.
     WheelAccumulator _wheel_accum;

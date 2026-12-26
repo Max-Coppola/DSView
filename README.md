@@ -17,7 +17,7 @@ With remote control turned on, a program can do everything you would do with the
 - start, stop and repeat captures, and wait for them to finish;
 - change the sample rate, capture length, device options, channels, logic and oscilloscope triggers;
 - add and configure protocol decoders, and read their results;
-- place cursors, read measurements, search the capture;
+- place cursors, read measurements, search the capture for events and states;
 - save captures, export them (CSV, VCD, …), save and load profiles, take screenshots;
 - read the captured samples directly over the connection.
 
@@ -48,18 +48,29 @@ Remote control is off by default. Turn it on in **Display > Options > Remote con
 
 The full guide and command reference is [doc/remote-control.md](doc/remote-control.md).
 
+DSView from Schildkroet also has a control interface of its own: JSON-RPC on a local socket, for its
+`dsview-ctl` tool, which can also run DSView without a window ([doc/control-interface.md](doc/control-interface.md)).
+Both can be on at once. That one covers the logic analyzer; this one covers every mode and setting, and works
+with tools that already speak SCPI.
+
 ## Other changes from upstream DSView
 
-These come from [Schildkroet/DSView](https://github.com/Schildkroet/DSView):
+These come from [Schildkroet/DSView](https://github.com/Schildkroet/DSView), which this fork follows; its
+README and [RELEASE_NOTES.md](RELEASE_NOTES.md) list them in full:
 
 - **Oscilloscope:** value and period histograms with jitter statistics; phase, delay and skew between two
-  channels; reference waveforms; more math operations (integral, derivative, absolute value, square, square
-  root, low-pass and high-pass); one row per channel; a demo oscilloscope device.
-- **Display:** trace height and font scaling, adjustable line width and channel dividers, Catppuccin Latte and
-  Frappé themes, German translation, smoother scrolling on high-resolution mice and touchpads.
+  channels; reference waveforms; more math operations; persistence; one row per channel; a demo oscilloscope
+  device.
+- **Logic analyzer:** event and state search with conditions ([doc/search.md](doc/search.md)); simple,
+  advanced and serial triggers as three choices, and a parallel bus trigger; deleting data before or after a
+  cursor; a time bar over the whole capture; colours for high and low levels; cursor bands.
+- **Display:** trace height and font scaling, sample points, adjustable line width and channel dividers,
+  Catppuccin Latte and Frappé themes, German translation, smoother scrolling on high-resolution mice and
+  touchpads.
 - **Platform:** Qt 6 (Qt 5 still builds), Wayland fixes, and continuous builds for Linux (`.deb`, AppImage)
   and Windows (zip and installer, which also installs the USB driver).
-- **Protocol decoders:** MCP230xx I/O expanders and the TMP112 temperature sensor.
+- **Protocol decoders:** 65C02, MCP230xx, TMP112, I3C, SMBus/PMBus, SENT, DShot and HDQ, and a faster JTAG
+  decoder.
 
 ## Building
 

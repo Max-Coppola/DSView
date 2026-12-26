@@ -23,6 +23,8 @@
 #include "../sigsession.h"
 #include "../dialogs/dsmessagebox.h"
 #include "../view/dsosignal.h" 
+#include <QRegularExpression>
+#include <QScrollBar>
 #include <QObject>
 #include <QLabel>
 #include <QRadioButton>
@@ -65,9 +67,9 @@ DsoTriggerDock::DsoTriggerDock(QWidget *parent, SigSession *session) :
     _holdoff_label = new QLabel(_widget);
     _holdoff_comboBox = new DsComboBox(_widget);
     //tr
-    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_S), "S"), QVariant::fromValue(1000000000));
-    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MS), "mS"), QVariant::fromValue(1000000));
-    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_US), "uS"), QVariant::fromValue(1000));
+    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_S), "s"), QVariant::fromValue(1000000000));
+    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MS), "ms"), QVariant::fromValue(1000000));
+    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_US), "µs"), QVariant::fromValue(1000));
    
     _holdoff_comboBox->setCurrentIndex(0);
     _holdoff_spinBox = new PopupLineEdit(_widget);
@@ -194,6 +196,37 @@ void DsoTriggerDock::retranslateUi()
     _ch1_radioButton->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL_1), "Channel 1"));
     _ch0a1_radioButton->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL_0_AND_1), "Channel 0 && 1"));
     _ch0o1_radioButton->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_CHANNEL_0_OR_1), "Channel 0 | 1"));
+
+    // The labels are separate widgets, so name the controls for screen readers.
+    auto plain = [](const QLabel *label) { return label->text().trimmed().remove(QRegularExpression("[:：]\\s*$")); };
+    const QString position = plain(_position_label);
+    const QString holdoff = plain(_holdoff_label);
+    const QString auto_channel = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DSO_AUTO_CHANNEL), "Channel of the auto trigger");
+    const QString holdoff_unit = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DSO_HOLDOFF_UNIT), "Unit of the hold off time");
+    _position_spinBox->setAccessibleName(position);
+    _position_slider->setAccessibleName(position);
+    _holdoff_spinBox->setAccessibleName(holdoff);
+    _holdoff_slider->setAccessibleName(holdoff);
+    _holdoff_comboBox->setAccessibleName(holdoff_unit);
+    _holdoff_comboBox->setToolTip(holdoff_unit);
+    _margin_slider->setAccessibleName(plain(_margin_label));
+    _channel_comboBox->setAccessibleName(auto_channel);
+    _channel_comboBox->setToolTip(auto_channel);
+
+    update_min_width();
+}
+
+void DsoTriggerDock::update_min_width()
+{
+    // Text, font size and language decide how wide the rows are; the dock
+    // must not be narrower, or its controls are cut off and it scrolls
+    // sideways. UpdateFont() also runs while the dock is still being built.
+    if (!_widget->layout())
+        return;
+    _widget->layout()->invalidate();
+    _widget->layout()->activate();
+    const int scrollbar = verticalScrollBar()->sizeHint().width();
+    setMinimumWidth(_widget->minimumSizeHint().width() + scrollbar + 2 * frameWidth());
 }
 
 void DsoTriggerDock::reStyle()
@@ -222,7 +255,7 @@ void DsoTriggerDock::pos_changed(int pos)
     if (!ret) {        
         if (_session->get_device()->is_hardware() || true){
             QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_CHANGE_HOR_TRI_POS_FAIL), 
-                                       "Change horiz trigger position failed!"));
+                                       "Change horizontal trigger position failed!"));
                                 
             MsgBox::Show(strMsg);
         }
@@ -521,6 +554,8 @@ void DsoTriggerDock::UpdateFont()
     const QSize styled = _holdoff_comboBox->style()->sizeFromContents(
         QStyle::CT_ComboBox, &opt, content, _holdoff_comboBox);
     _holdoff_comboBox->setMinimumWidth(styled.width());
+
+    update_min_width();
 }
 
 } // namespace dock

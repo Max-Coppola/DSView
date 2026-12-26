@@ -38,6 +38,8 @@
 #include <QApplication>
 #include <QStandardPaths>
 #include <QScreen>
+#include <QStyle>
+#include <QToolButton>
 #include <QTimer>
 #include <libusb-1.0/libusb.h>
 #include <QGuiApplication>
@@ -107,6 +109,8 @@
 #include "dsvdef.h"
 #include <thread>
 #include "ui/uimanager.h"
+#include "control/controlmode.h"
+#include "control/controlserver.h"
 
 namespace pv
 {
@@ -150,6 +154,7 @@ namespace pv
         _remote = NULL;
         _frame = parent;
         _restoring_dock_layout = false;
+        _control_server = NULL;
 
         assert(title_bar);
         assert(_frame);
@@ -163,10 +168,26 @@ namespace pv
 
         _is_auto_switch_device = false;
         _is_save_confirm_msg = false;
+        _control_quitting = false;
 
         _pattern_mode = "random";
 
         setup_ui();
+
+        // After setup_ui(): the server registers its message listener after
+        // ours, and the first device is already open.
+        if (control::ControlMode::ServerEnabled())
+        {
+            _control_server = new control::ControlServer(_session, this, _sampling_bar, _trigger_widget, _protocol_widget, this);
+
+            if (!_control_server->listen(control::ControlMode::ServerName())
+                && control::ControlMode::IsHeadless())
+            {
+                // Nothing else can reach a headless DSView.
+                dsv_err("No control server, exiting.");
+                QTimer::singleShot(0, qApp, [](){ QCoreApplication::exit(2); });
+            }
+        }
 
         setContextMenuPolicy(Qt::NoContextMenu);
 
@@ -221,11 +242,11 @@ namespace pv
         _vertical_layout->addWidget(_view);
 
 
-        setIconSize(QSize(40, 40));
         addToolBar(_sampling_bar);
         addToolBar(_trig_bar);
         addToolBar(_file_bar);
         addToolBar(_logo_bar);
+        apply_toolbar_icon_size();
 
         // Setup the dockWidget
         _protocol_dock = new QDockWidget(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_PROTOCOL_DOCK_TITLE), "Decode Protocol"), this);
@@ -302,14 +323,17 @@ namespace pv
         connect(_view, SIGNAL(cursor_update()), _measure_widget, SLOT(cursor_update()));
         connect(_view, SIGNAL(cursor_moving()), _measure_widget, SLOT(cursor_moving()));
         connect(_view, SIGNAL(cursor_moved()), _measure_widget, SLOT(reCalc()));
+        connect(_view, SIGNAL(marker_cursors_changed()), _measure_widget, SLOT(marker_cursors_changed()));
         connect(_view, SIGNAL(prgRate(int)), this, SIGNAL(prgRate(int)));
         connect(_view, SIGNAL(auto_trig(int)), _dso_trigger_widget, SLOT(auto_trig(int)));
+        connect(_trigger_widget, SIGNAL(trigger_changed()), _view, SLOT(header_updated()));
 
         // trig_bar
         connect(_trig_bar, SIGNAL(sig_protocol(bool)), this, SLOT(on_protocol(bool)));
         connect(_trig_bar, SIGNAL(sig_trigger(bool)), this, SLOT(on_trigger(bool)));
         connect(_trig_bar, SIGNAL(sig_measure(bool)), this, SLOT(on_measure(bool)));
         connect(_trig_bar, SIGNAL(sig_search(bool)), this, SLOT(on_search(bool)));
+        connect(_trig_bar, &toolbars::TrigBar::sig_go_trigger, _view, &view::View::scroll_to_trigger);
         connect(_trig_bar, SIGNAL(sig_setTheme(QString)), this, SLOT(switchTheme(QString)));
         connect(_trig_bar, SIGNAL(sig_show_lissajous(bool)), _view, SLOT(show_lissajous(bool)));
         connect(_trig_bar, &toolbars::TrigBar::sig_dso_split, _view, &view::View::set_dso_split_channels);
@@ -509,13 +533,16 @@ namespace pv
             _session->stop_capture();
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DATA_OVERFLOW), "Data Overflow");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DATA_OVERFLOW_DET), 
-                      "USB bandwidth can not support current sample rate! \nPlease reduce the sample rate!");
+                      "USB bandwidth cannot support the current sample rate!\nPlease reduce the sample rate!");
             break;
         default:
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_UNDEFINED_ERROR), "Undefined Error");
-            details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_UNDEFINED_ERROR_DET), "Not expected error!");
+            details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_UNDEFINED_ERROR_DET), "Unexpected error!");
             break;
         }
+
+        if (_control_server != NULL)
+            _control_server->notify_session_error(title, details);
 
         // A script waiting for this capture gets the error, instead of a
         // message box nobody may be there to close.
@@ -551,8 +578,11 @@ namespace pv
             save_config_to_file(sessionFile);
         }
 
-        app.frameOptions.windowState = saveState(DOCK_LAYOUT_VERSION);
-        app.SaveFrame();
+        // Dock sizes on the offscreen screen are not the user's layout.
+        if (!control::ControlMode::IsHeadless()){
+            app.frameOptions.windowState = saveState(DOCK_LAYOUT_VERSION);
+            app.SaveFrame();
+        }
     }
 
     QString MainWindow::gen_config_file_path(bool isNewFormat)
@@ -854,9 +884,7 @@ namespace pv
         _protocol_widget->del_all_protocol();
 
         bool haveDecoder = false;
-        _trigger_widget->set_prompts_enabled(false);
         bool ret = load_config_from_json(doc, haveDecoder);
-        _trigger_widget->set_prompts_enabled(true);
 
         if (!ret){
             error = "the profile could not be applied";
@@ -1049,6 +1077,7 @@ namespace pv
         if (_device_agent->get_work_mode() == LOGIC)
         {
             sessionVar["trigger"] = _trigger_widget->get_session();
+            sessionVar["search"] = _search_widget->get_session();
         }
 
         StoreSession ss(_session);
@@ -1335,6 +1364,11 @@ namespace pv
             _trigger_widget->set_session(sessionObj["trigger"].toObject());
         }
 
+        if (sessionObj.contains("search"))
+        {
+            _search_widget->set_session(sessionObj["search"].toObject());
+        }
+
         // load decoders
         if (sessionObj.contains("decoder"))
         {
@@ -1396,6 +1430,73 @@ namespace pv
     bool MainWindow::on_store_session(QString name)
     {
         return save_config_to_file(name);
+    }
+
+    // Like on_load_file, but tells the control client whether it worked.
+    bool MainWindow::control_open_file(const QString &path)
+    {
+        if (_device_agent->is_hardware()){
+            save_config();
+        }
+
+        try
+        {
+            if (_session->set_file(path))
+                return true;
+        }
+        catch (QString e)
+        {
+            dsv_err("Failed to load file: %s", e.toUtf8().data());
+        }
+
+        if (!_device_agent->have_instance()){
+            _session->set_default_device();
+        }
+        return false;
+    }
+
+    bool MainWindow::control_load_config(const QString &path)
+    {
+        return load_config_from_file(path);
+    }
+
+    bool MainWindow::control_store_config(const QString &path)
+    {
+        return save_config_to_file(path);
+    }
+
+    QString MainWindow::control_default_config()
+    {
+        return _file_bar->genDefaultSessionFile();
+    }
+
+    ISessionDataGetter *MainWindow::control_session_data()
+    {
+        return this;
+    }
+
+    void MainWindow::control_quit()
+    {
+        // The client decides what to save: no "Save captured data?". The rest
+        // is the normal exit path, which saves the device profile and releases
+        // the device.
+        _control_quitting = true;
+
+        QWidget *top = AppControl::Instance()->GetTopWindow();
+        if (top != NULL)
+            top->close();
+        else
+            QCoreApplication::quit();
+    }
+
+    void MainWindow::control_switch_mode(int mode)
+    {
+        // As DevMode::on_mode_change(), minus the stop: the caller has
+        // checked that no capture runs.
+        _session->session_save();
+        _session->switch_work_mode(mode);
+        // The mode button shows the new mode.
+        _view->set_device();
     }
 
     bool MainWindow::save_config_to_file(QString name)
@@ -1586,6 +1687,19 @@ namespace pv
                 _view->zoom(-1);
                 break;
 
+            case Qt::Key_BracketRight:
+                _view->zoom(1);
+                break;
+
+            case Qt::Key_BracketLeft:
+                _view->zoom(-1);
+                break;
+
+            case Qt::Key_F:
+                _view->auto_set_max_scale();
+                _view->set_scale_offset(_view->scale(), 0);
+                break;
+
             case Qt::Key_0:
                 for (auto s : sigs)
                 {
@@ -1710,6 +1824,8 @@ namespace pv
         qss.open(QFile::ReadOnly | QFile::Text);
         qApp->setStyleSheet(qss.readAll());
         qss.close();
+        // "Automatic" follows the style, which the style sheet may change.
+        apply_toolbar_icon_size();
 
         UiManager::Instance()->Update(UI_UPDATE_ACTION_THEME);
         UiManager::Instance()->Update(UI_UPDATE_ACTION_FONT);
@@ -1768,6 +1884,7 @@ namespace pv
     void MainWindow::on_signals_changed()
     {
         _view->signals_changed(NULL);
+        _trigger_widget->update_view();
     }
 
     void MainWindow::receive_trigger(quint64 trigger_pos)
@@ -1904,7 +2021,7 @@ namespace pv
         bool ret = false;
         _is_save_confirm_msg = true;
 
-        if (AppConfig::Instance().appOptions.dontAskSaveOnExit)
+        if (AppConfig::Instance().appOptions.dontAskSaveOnExit || _control_quitting)
         {
             _is_save_confirm_msg = false;
             return false;
@@ -2113,6 +2230,7 @@ namespace pv
             }
             case DSV_MSG_START_COLLECT_WORK:
             {
+                _trigger_widget->update_view();
                 update_toolbar_view_status();
                 _view->on_state_changed(false);
                 _protocol_widget->update_view_status();
@@ -2127,6 +2245,7 @@ namespace pv
             }
             case DSV_MSG_END_COLLECT_WORK:
             {
+                _trigger_widget->update_view();
                 update_toolbar_view_status();
                 _protocol_widget->update_view_status();   
                 break;
@@ -2428,10 +2547,13 @@ namespace pv
             case DSV_MSG_APP_OPTIONS_CHANGED:
             {
                 update_title_bar_text();
+                apply_toolbar_icon_size();
                 // Recompute trace layout: the inter-channel spacing depends on
                 // the channel-divider option (see View::get_signal_margin()).
                 _view->signals_changed(NULL);
                 _view->viewport_update();
+                // The cursor positions follow "Count time from".
+                _measure_widget->reCalc();
                 break;
             }
             case DSV_MSG_FONT_OPTIONS_CHANGED:
@@ -2484,6 +2606,36 @@ namespace pv
             MsgBox::Show("", _strMsg, this, &_msg);
             _msg = NULL;
         }            
+    }
+
+    void MainWindow::apply_toolbar_icon_size()
+    {
+        int size = AppConfig::Instance().appOptions.toolbarIconSize;
+
+        if (size <= 0){
+            size = _sampling_bar->style()->pixelMetric(QStyle::PM_ToolBarIconSize,
+                                                       nullptr, _sampling_bar);
+        }
+
+        // Set it on each bar, not only on the window: with Qt 6, a style sheet
+        // change resets the icon size a bar inherited from the window to the
+        // style's default.
+        const QSize iconSize(size, size);
+        setIconSize(iconSize);
+
+        QToolBar *bars[] = {_sampling_bar, _trig_bar, _file_bar, _logo_bar};
+        for (QToolBar *bar : bars){
+            bar->setIconSize(iconSize);
+
+            // The buttons are added to the bars as widgets, which Qt does not
+            // pass the bar's icon size on to. They would keep their old size
+            // and draw the new icon size only when next repainted (on hover).
+            for (QToolButton *bt : bar->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly)){
+                if (bt->objectName() != "qt_toolbar_ext_button"){
+                    bt->setIconSize(iconSize);
+                }
+            }
+        }
     }
 
     void MainWindow::update_title_bar_text()

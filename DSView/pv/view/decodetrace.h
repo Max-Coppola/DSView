@@ -138,11 +138,30 @@ public:
      **/
     void frame_ended();
 
+    /**
+     * The data was cropped: it now starts at what was sample first and is
+     * count samples long. Moves the decode region with it, or sets it to
+     * the whole data if it was deleted.
+     */
+    void crop_decode_region(uint64_t first, uint64_t count);
+
     int get_progress();
 
 	void* get_key_handel();
 
 	bool create_popup(bool isnew);
+
+    /**
+     * Finds the annotation drawn at a point of the viewport.
+     * @param pt the point, in viewport coordinates.
+     * @param texts receives the annotation's texts, longest form first.
+     * @param row_title receives the title of the annotation's row.
+     * @return true if an annotation is at pt.
+     **/
+    bool get_annotation_at(const QPoint &pt, QStringList &texts, QString &row_title);
+
+    // The bound channels as compact ranges, highest first, e.g. "31,28-0".
+    QString channel_index_text();
 
     // Stages the decode range between two cursors, by key (0 for the start
     // or end of the data), as the options dialog's range boxes do. A cursor
@@ -176,6 +195,17 @@ private:
         int text_height, int left, int right,
         double samples_per_pixel, double pixels_offset, int y,
         int local_row, double min_annWidth, QColor fore, QColor back, double &last_x);
+
+    // Draws a run of annotations too narrow to draw one by one, from a to
+    // last, as one bar.
+    void draw_annotation_run(const pv::data::decode::Annotation &a,
+        const pv::data::decode::Annotation &last,
+        QPainter &p, int h, int left, int right,
+        double samples_per_pixel, double pixels_offset, int y,
+        int local_row, double min_annWidth);
+
+    // The marker under the annotation found by a search.
+    void draw_search_mark(QPainter &p, int xpos);
 
     void draw_nodetail(QPainter &p,
         int text_height, int left, int right, int y,

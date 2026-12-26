@@ -205,7 +205,7 @@ static void read_data(CommandContext &ctx)
 
         StoreSession *store = job->store();
         store->SetExportSink(buf, ctl->max_block_bytes());
-        store->SetExportFormat(export_id(ds.format));
+        store->SetExportTarget(QString(), export_id(ds.format));
         if (req.mode == LOGIC)
             store->SetDataRange(req.start, req.stop == snapshot_samples(req.mode, req.snapshot) ? 0 : req.stop);
         job->set_announce(false);
@@ -413,7 +413,7 @@ void register_data_commands(CommandRegistry &r)
         StoreSession *store = job->store();
         if (app.device->get_work_mode() == LOGIC)
             store->SetDataRange(start, stop);
-        store->SetFileName(path);
+        store->SetExportTarget(path, QString());
         store->_sessionDataGetter = app.main;
         run_store_job(ctx, job, StoreJob::Save);
     }, NULL, "\"<file.dsl>\"");
@@ -453,8 +453,7 @@ void register_data_commands(CommandRegistry &r)
         StoreSession *store = job->store();
         if (app.device->get_work_mode() == LOGIC)
             store->SetDataRange(start, stop);
-        store->SetFileName(path);
-        store->SetExportFormat(ids[fmt]);
+        store->SetExportTarget(path, ids[fmt]);
         run_store_job(ctx, job, StoreJob::Export);
     }, NULL, "\"<file>\"[,CSV|VCD|GNUPlot|SRZip]");
 }

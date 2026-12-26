@@ -242,6 +242,14 @@ public:
     }
     void rst_decoder_by_key_handel(void *handel);
 
+    // Decodes the data there is with this decoder, as rst_decoder does but
+    // without the options dialog. For the control interface.
+    void decode_now(view::DecodeTrace *trace);
+    // The trace is decoding or waits to, for the control interface.
+    bool is_decode_pending(view::DecodeTrace *trace);
+    // Some decoder is decoding or waits to.
+    bool is_decode_busy();
+
     inline pv::data::DecoderModel* get_decoder_model(){
          return _decoder_model;
     }
@@ -420,6 +428,15 @@ public:
         _is_saving = flag;
     }
 
+    // Advanced trigger selected in the trigger dock; the per-channel trigger buttons are not in effect.
+    inline bool is_adv_trigger(){
+        return _is_adv_trigger;
+    }
+
+    inline void set_adv_trigger(bool flag){
+        _is_adv_trigger = flag;
+    }
+
     inline DeviceEventObject* device_event_object(){
         return &_device_event;
     }
@@ -487,6 +504,24 @@ public:
     }
 
     double get_logic_data_view_time();
+
+    /**
+     * Logic mode, capture stopped: keeps the samples [start, end) of the
+     * data on view and deletes the rest. The bounds are first rounded
+     * outwards to whole words of 64 samples, so every sample asked for
+     * stays, and are passed back as used. The timeline shrinks to the data
+     * kept, the trigger moves with it (or is gone if it was deleted), and
+     * the decoders run again. CropInvalid when there is nothing to delete
+     * or the data cannot be changed now; CropNoMemory leaves the data as it
+     * was.
+     */
+    data::LogicSnapshot::CropResult crop_logic_data(uint64_t &start, uint64_t &end);
+
+    /**
+     * The bounds crop_logic_data() would use for [start, end), rounded as
+     * it does them, and whether it would delete anything now.
+     */
+    bool logic_crop_range(uint64_t &start, uint64_t &end);
 
     int64_t get_ring_sample_count();
 
@@ -609,6 +644,7 @@ private:
     mutable std::mutex      _decode_task_mutex;  
     std::thread             _decode_thread;
     volatile bool           _is_decoding;
+    view::DecodeTrace       *_decode_current; // taken from _decode_tasks, only compared
  
 	std::vector<view::Signal*>      _signals; 
     std::vector<view::DecodeTrace*> _decode_traces;
@@ -650,6 +686,7 @@ private:
     int         _repeat_hold_prg; // The time sleep progress
     int         _repeat_wait_prog_step;
     bool        _is_saving;
+    bool        _is_adv_trigger;
     bool        _is_instant;
     std::atomic<int>  _device_status;
     int         _work_time_id;

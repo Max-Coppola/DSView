@@ -127,8 +127,14 @@ public:
     uint8_t *get_block_buf(int block_index, int sig_index, bool &sample);   
     uint64_t get_block_size(int block_index);
     
-    bool pattern_search(int64_t start, int64_t end, int64_t& index,
-                        std::map<uint16_t, QString> &pattern, bool isNext);
+    // For a search on another thread (pv/search/snapshotsource.h). The
+    // version changes whenever the data is cleared or replaced, and the
+    // calls below fail (-1) once it no longer matches. 0/1 is the result.
+    uint64_t data_version();
+    int search_level(uint64_t version, uint64_t index, int sig_index);
+    int search_next_change(uint64_t version, uint64_t pos, bool level, uint64_t last,
+                           int sig_index, uint64_t &found);
+    int search_has_channel(uint64_t version, int sig_index);
 
     inline void set_loop(bool bLoop){
         _is_loop = bLoop;
@@ -150,13 +156,36 @@ public:
         return _loop_offset;
     }
 
-    inline void cancel_search(){
-        _is_search_stop = true;
-    }
-
     int get_block_index_with_sample(uint64_t sample_index, uint64_t *out_offset);
 
+    enum CropResult {
+        CropDone,
+        CropInvalid,    // nothing done: bounds not allowed
+        CropNoMemory,   // nothing done: no memory for the copy
+    };
+
+    /**
+     * Keeps only the samples [start, end) and drops the rest; what was
+     * sample start becomes sample 0. Both bounds must be multiples of 64
+     * (whole words), and end at most get_ring_sample_count(). The capture
+     * must be over and no decoder may be reading the data. The part kept
+     * is copied first, so for a while it needs memory twice; if that
+     * fails, the data stays as it was. A search reading the data sees the
+     * version change.
+     */
+    CropResult crop(uint64_t start, uint64_t end);
+
 private:
+    // Sets up empty storage for the channels ch_index, total samples long,
+    // as first_payload() does for a new capture. Throws std::bad_alloc.
+    void init_channels(const std::vector<uint16_t> &ch_index, uint64_t total);
+
+    // Copies count samples of channel sig_index from sample 'from' on, one
+    // 64-bit word (64 samples, first in bit 0) to every stride-th element of
+    // out. from and count are multiples of 64.
+    void read_words(uint64_t from, uint64_t count, int sig_index,
+                    uint64_t *out, unsigned int stride);
+
     int get_block_num_unlock();
     uint64_t get_block_size_unlock(int block_index);
     uint8_t *get_block_buf_unlock(int block_index, int sig_index, bool &sample);
@@ -170,9 +199,6 @@ private:
 
     bool get_pre_edge_self(uint64_t &index, bool last_sample,
                       double min_length, int sig_index);
-
-    bool pattern_search_self(int64_t start, int64_t end, int64_t& index,
-                        std::map<uint16_t, QString> &pattern, bool isNext);
 
     int get_ch_order(int sig_index);
 
@@ -261,7 +287,7 @@ private:
     std::vector<void*> _free_block_list;
     struct BlockIndex _cur_ref_block_indexs[CHANNEL_MAX_COUNT];
     int         _lst_free_block_index;
-    bool        _is_search_stop;
+    uint64_t    _data_version;
  
 	friend class LogicSnapshotTest::Pow2;
 	friend class LogicSnapshotTest::Basic;

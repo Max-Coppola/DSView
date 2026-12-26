@@ -44,8 +44,8 @@ QWidget
 {
     color: #4c4f69;
     background-color: #eff1f5;
-    selection-background-color:#1e66f5;
-    selection-color: #4c4f69;
+    selection-background-color: #1e66f5;
+    selection-color: #FFFFFF;
     background-clip: border;
     image: none;
     border: 0px transparent;
@@ -72,8 +72,8 @@ QPushButton#flat{
 
 QPushButton#flat:hover
 {
-    background-color: #209fb5;
-    color: #8839ef;
+    background-color: #1e66f5;
+    color: #FFFFFF;
 }
 
 QCheckBox
@@ -81,8 +81,10 @@ QCheckBox
     spacing: 0px;
     outline: none;
     color: #4c4f69;
-    margin-bottom: 2px;
-    opacity: 200;
+    margin-bottom: 0;
+    /* Reserves the 1px focus border; the margin it replaces keeps the
+       widget the size it had, which fixed-size dialogs rely on. */
+    border: 1px solid transparent;
 }
 
 QCheckBox:disabled
@@ -110,12 +112,12 @@ QGroupBox::indicator:unchecked:focus,
 QGroupBox::indicator:unchecked:pressed
 {
     border: none;
-    image: url(:/light/checkbox_unchecked-hover.svg);
+    image: url(:/latte/checkbox_unchecked-hover.svg);
 }
 
 QCheckBox::indicator:checked
 {
-    image: url(:/light/checkbox_checked.svg);
+    image: url(:/latte/checkbox_checked.svg);
 }
 
 QCheckBox::indicator:checked:hover,
@@ -126,19 +128,19 @@ QGroupBox::indicator:checked:focus,
 QGroupBox::indicator:checked:pressed
 {
     border: none;
-    image: url(:/light/checkbox_checked-hover.svg);
+    image: url(:/latte/checkbox_checked-hover.svg);
 }
 
 QCheckBox::indicator:indeterminate
 {
-    image: url(:/light/checkbox_indeterminate.svg);
+    image: url(:/latte/checkbox_indeterminate.svg);
 }
 
 QCheckBox::indicator:indeterminate:focus,
 QCheckBox::indicator:indeterminate:hover
 QCheckBox::indicator:indeterminate:pressed
 {
-    image: url(:/light/checkbox_indeterminate-hover.svg);
+    image: url(:/latte/checkbox_indeterminate-hover.svg);
 }
 
 QCheckBox::indicator:indeterminate:disabled
@@ -163,7 +165,10 @@ QRadioButton
     spacing: 5px;
     outline: none;
     color: #4c4f69;
-    margin-bottom: 2px;
+    margin-bottom: 0;
+    /* Reserves the 1px focus border; the margin it replaces keeps the
+       widget the size it had, which fixed-size dialogs rely on. */
+    border: 1px solid transparent;
 }
 
 QRadioButton:disabled
@@ -187,14 +192,14 @@ QRadioButton::indicator:unchecked:pressed
 {
     border: none;
     outline: none;
-    image: url(:/light/radio_unchecked-hover.svg);
+    image: url(:/latte/radio_unchecked-hover.svg);
 }
 
 QRadioButton::indicator:checked
 {
     border: none;
     outline: none;
-    image: url(:/light/radio_checked.svg);
+    image: url(:/latte/radio_checked.svg);
 }
 
 QRadioButton::indicator:checked:hover,
@@ -203,7 +208,7 @@ QRadioButton::indicator:checked:pressed
 {
     border: none;
     outline: none;
-    image: url(:/light/radio_checked-hover.svg);
+    image: url(:/latte/radio_checked-hover.svg);
 }
 
 QRadioButton::indicator:checked:disabled
@@ -238,7 +243,7 @@ QMenuBar::item:pressed
 {
     border: 1px transparent;
     background-color: #1e66f5;
-    color: #4c4f69;
+    color: #FFFFFF;
     margin-bottom: -1px;
     padding-bottom: 1px;
 }
@@ -260,15 +265,7 @@ QMenu::item
 QMenu::item:selected
 {
     background-color: #1e66f5;
-    color: #4c4f69;
-}
-
-QMenu::separator
-{
-    height: 2px;
-    background: lightblue;
-    margin-left: 10px;
-    margin-right: 5px;
+    color: #FFFFFF;
 }
 
 QMenu::indicator {
@@ -290,12 +287,12 @@ QMenu::indicator:non-exclusive:unchecked:selected
 
 QMenu::indicator:non-exclusive:checked
 {
-    image: url(:/light/checkbox_checked.svg);
+    image: url(:/latte/checkbox_checked.svg);
 }
 
 QMenu::indicator:non-exclusive:checked:selected
 {
-    image: url(:/light/checkbox_checked.svg);
+    image: url(:/latte/checkbox_checked.svg);
 }
 
 /* exclusive indicator = radio button style indicator (see QActionGroup::setExclusive) */
@@ -311,12 +308,12 @@ QMenu::indicator:exclusive:unchecked:selected
 
 QMenu::indicator:exclusive:checked
 {
-    image: url(:/light/radio_checked.svg);
+    image: url(:/latte/radio_checked.svg);
 }
 
 QMenu::indicator:exclusive:checked:selected
 {
-    image: url(:/light/radio_checked.svg);
+    image: url(:/latte/radio_checked.svg);
 }
 
 QMenu::right-arrow
@@ -342,11 +339,16 @@ QAbstractItemView
 }
 
 QTabWidget:focus,
-QCheckBox:focus,
-QRadioButton:focus,
 QSlider:focus
 {
     border: none;
+}
+
+/* Keyboard focus: an accent box around the control. */
+QCheckBox:focus,
+QRadioButton:focus
+{
+    border: 1px solid #1e66f5;
 }
 
 QLineEdit
@@ -367,6 +369,7 @@ QTextEdit
     border: 1px solid #4c4f69;
     border-radius: 2px;
     color: #4c4f69;
+    margin: 0;
 }
 
 QGroupBox
@@ -531,27 +534,11 @@ QScrollBar::sub-page:vertical
     background: none;
 }
 
-QTextEdit
-{
-    background-color: #eff1f5;
-    color: #4c4f69;
-    border: 1px solid #4c4f69;
-    margin: 0;
-}
-
 QPlainTextEdit
 {
     background-color: #eff1f5;
     color: #4c4f69;
     border-radius: 2px;
-    border: 1px solid #4c4f69;
-}
-
-QHeaderView::section
-{
-    background-color: #4c4f69;
-    color: #4c4f69;
-    padding-left: 4px;
     border: 1px solid #4c4f69;
 }
 
@@ -599,29 +586,21 @@ QToolBar
 QToolBar::handle:horizontal
 {
     image: url(:/light/hmovetoolbar.svg);
-    width = 16px;
-    height = 64px;
 }
 
 QToolBar::handle:vertical
 {
     image: url(:/light/vmovetoolbar.svg);
-    width = 54px;
-    height = 10px;
 }
 
 QToolBar::separator:horizontal
 {
     image: url(:/light/hsepartoolbar.svg);
-    width = 7px;
-    height = 63px;
 }
 
 QToolBar::separator:vertical
 {
     image: url(:/light/vsepartoolbars.svg);
-    width = 63px;
-    height = 7px;
 }
 
 QPushButton
@@ -650,16 +629,9 @@ QPushButton:disabled
     color: #acb0be;
 }
 
-QPushButton:focus
-{
-    color: black;
-}
-
 QPushButton:pressed
 {
     background-color: #eff1f5;
-    padding-top: -15px;
-    padding-bottom: -17px;
 }
 
 
@@ -691,6 +663,14 @@ QPushButton:checked:hover
     padding-bottom: 4px;
 }
 
+/* Keyboard focus: a 2px accent ring, distinct from the 1px hover edge.
+   The padding gives up the extra pixel so the button keeps its size. */
+QPushButton:focus
+{
+    border: 2px solid #1e66f5;
+    padding: 4px;
+}
+
 QComboBox:hover,
 QAbstractSpinBox:hover,
 QLineEdit:hover,
@@ -701,6 +681,31 @@ QTreeView:hover
 {
     border: 1px solid #1e66f5;
     color: #4c4f69;
+}
+
+/* Keyboard focus: a 2px accent border, distinct from the 1px hover edge. */
+QAbstractSpinBox:focus,
+QLineEdit:focus,
+QTextEdit:focus,
+QPlainTextEdit:focus
+{
+    border: 2px solid #1e66f5;
+    padding: 1px;
+}
+
+/* The combo box keeps its vertical padding: its popup list is sized from it,
+   and a smaller one cut the list off. */
+QComboBox:focus
+{
+    border: 2px solid #1e66f5;
+    padding-left: 1px;
+    padding-right: 1px;
+}
+
+QSpinBox:focus,
+QDoubleSpinBox:focus
+{
+    padding-right: 0px;
 }
 
 QComboBox:hover:pressed,
@@ -735,6 +740,8 @@ QComboBox:on
 
 QComboBox
 {
+    /* A list below the box, not a menu that puts the current item over it. */
+    combobox-popup: 0;
     selection-background-color: #1e66f5;
     background-color: #eff1f5;
     border-style: solid;
@@ -750,6 +757,7 @@ QComboBox QAbstractItemView
     border-radius: 2px;
     border: 1px solid #4c4f69;
     selection-background-color: #1e66f5;
+    selection-color: #FFFFFF;
 }
 
 QComboBox::drop-down
@@ -781,7 +789,7 @@ QAbstractSpinBox
 {
     padding: 2px;
     border: 1px solid #4c4f69;
-    background-color: #e6e9ef;
+    background-color: #eff1f5;
     color: #4c4f69;
     border-radius: 2px;
     min-width: 60px;
@@ -905,14 +913,14 @@ QTabBar::close-button:pressed
 
 QTabBar::tab
 {
-    color: 2A2A2A;
-    background-color: #209fb5;
+    color: #FFFFFF;
+    background-color: #1e66f5;
     padding: 5px;
 }
 
 QTabBar::tab:!selected
 {
-    color: 2A2A2A;
+    color: #4c4f69;
     background-color: #eff1f5;
 }
 
@@ -1046,6 +1054,12 @@ QDockWidget
     titlebar-normal-icon: url(:/light/transparent.svg);
 }
 
+QDockWidget::title {
+  background-color: #eff1f5;
+  padding-top: 7px;
+  border: 1px solid #acb0be;
+}
+
 QDockWidget::close-button,
 QDockWidget::float-button
 {
@@ -1056,27 +1070,27 @@ QDockWidget::float-button
 
 QDockWidget::float-button
 {
-    image: url(:/dark/undock.svg);
+    image: url(:/light/undock.svg);
 }
 
 QDockWidget::float-button:hover
 {
-    image: url(:/dark/undock-hover.svg) ;
+    image: url(:/light/undock-hover.svg) ;
 }
 
 QDockWidget::close-button
 {
-    image: url(:/dark/close.svg) ;
+    image: url(:/light/close.svg) ;
 }
 
 QDockWidget::close-button:hover
 {
-    image: url(:/dark/close-hover.svg) ;
+    image: url(:/light/close-hover.svg) ;
 }
 
 QDockWidget::close-button:pressed
 {
-    image: url(:/dark/close-pressed.svg) ;
+    image: url(:/light/close-pressed.svg) ;
 }
 
 QTreeView,
@@ -1310,6 +1324,19 @@ QToolButton::menu-button:hover
     padding-bottom: 1px;				       
 }
 
+/* Keyboard focus: the same accent line along the bottom as hover.
+   Tool buttons never take focus from a click. */
+QToolButton:focus
+{
+    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
+                                       stop: 0.0 #eff1f5, stop: 0.9 #eff1f5,
+                                       stop: 0.95 #1e66f5, stop: 1 #1e66f5);
+    padding-top: 1px;
+    padding-left: 2px;
+    padding-right: 2px;
+    padding-bottom: 1px;
+}
+
 QToolButton:checked, QToolButton:pressed,
 QToolButton::menu-button:pressed {
     background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
@@ -1358,10 +1385,6 @@ QToolButton::menu-indicator
     height:10px;
 }
 
-QToolButton{
-    
-}
-
 QToolButton#ModeButton::menu-indicator
 {
     image: url(:/light/mode_down_arrow.svg);
@@ -1399,33 +1422,33 @@ QHeaderView
 QTableView::item:pressed
 {
     background: #1e66f5;
-    color: #4c4f69;
+    color: #FFFFFF;
 }
 
 QTableView::item:selected:active
 {
     background: #1e66f5;
-    color: #4c4f69;
+    color: #FFFFFF;
 }
 
 QTableView::item:selected:hover
 {
-    background-color: #04a5e5;
-    color: #4c4f69;
+    background-color: #1e66f5;
+    color: #FFFFFF;
 }
 
 QListView::item:pressed,
 QTreeView::item:pressed
 {
     background: #1e66f5;
-    color: #4c4f69;
+    color: #FFFFFF;
 }
 
 QTreeView::item:selected:active,
 QListView::item:selected:active
 {
     background: #1e66f5;
-    color: #4c4f69;
+    color: #FFFFFF;
 }
 
 QTableView::item:hover,
@@ -1525,22 +1548,6 @@ QStatusBar::item
     border: 0px transparent;
 }
 
-QSplitter::handle:horizontal
-QMainWindow::separator
-{
-    background-color: QLinearGradient( x1: 0, y1: 0, x2: 0, y2: 1,
-                                       stop: 0.0 #eff1f5,
-                                       stop: 0.4 #ccd0da,
-                                       stop: 0.5 #6c6f85,
-                                       stop: 0.6 #ccd0da,
-                                       stop: 1 #eff1f5);
-    color: white;
-    padding-left: 0px;
-    spacing: 0px;
-    width: 2px;
-    border: 0px solid #4c4f69;
-}
-
 QSplitter::handle:horizontal:hover,
 QMainWindow::separator:hover
 {
@@ -1596,11 +1603,6 @@ QProgressBar::chunk:horizontal
     background-color: #1e66f5;
     border: 1px transparent;
     border-radius: 3px;
-}
-
-QAbstractSpinBox
-{
-    background-color: #eff1f5;
 }
 
 QSpinBox,
@@ -1692,4 +1694,10 @@ QLineEdit#PathLine{
 
 QTextEdit#PathLine{
     color:#4c4f69;
+}
+
+/* Keyboard focus on a tab bar: outline the current tab. */
+QTabBar::tab:selected:focus
+{
+    border: 1px solid #FFFFFF;
 }

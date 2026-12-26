@@ -40,6 +40,9 @@ struct context {
 	int *channel_index;
 	uint64_t samplerate;
 	uint64_t samplecount;
+	uint64_t first_sample;
+	gboolean has_trigger;
+	uint64_t trigger_pos;
 };
 
 static int init(struct sr_output *o, GHashTable *options)
@@ -48,11 +51,10 @@ static int init(struct sr_output *o, GHashTable *options)
 	struct sr_channel *ch;
 	GSList *l;
 	int num_enabled_channels, i;
-
-	(void)options;
+	GVariant *gvar;
 
 	num_enabled_channels = 0;
-	for (l = o->sdi->channels; l; l = l->next) {
+	for (l = sr_output_channels(o); l; l = l->next) {
 		ch = l->data;
 		if (ch->type != SR_CHANNEL_LOGIC)
 			continue;
@@ -74,6 +76,21 @@ static int init(struct sr_output *o, GHashTable *options)
 
 	o->priv = ctx;
 	ctx->num_enabled_channels = num_enabled_channels;
+
+	/* Timestamps count from the start of the capture, also when only a
+	 * range of it is exported (like the CSV module). */
+	ctx->samplecount = o->start_sample_index;
+	ctx->first_sample = o->start_sample_index;
+
+	/* The frontend passes the trigger, if the capture has one. */
+	if (options != NULL) {
+		gvar = g_hash_table_lookup(options, "trigger_pos");
+		if (gvar != NULL && g_variant_is_of_type(gvar, G_VARIANT_TYPE_UINT64)) {
+			ctx->has_trigger = TRUE;
+			ctx->trigger_pos = g_variant_get_uint64(gvar);
+		}
+	}
+
 	ctx->channel_index = g_try_malloc0(sizeof(int) * ctx->num_enabled_channels);
 
 	if (ctx->channel_index == NULL){
@@ -82,7 +99,7 @@ static int init(struct sr_output *o, GHashTable *options)
 	}
 
 	/* Once more to map the enabled channels. */
-	for (i = 0, l = o->sdi->channels; l; l = l->next) {
+	for (i = 0, l = sr_output_channels(o); l; l = l->next) {
 		ch = l->data;
 		if (ch->type != SR_CHANNEL_LOGIC)
 			continue;
@@ -107,7 +124,7 @@ static GString *gen_header(const struct sr_output *o)
 
 	ctx = o->priv;
 	header = g_string_sized_new(512);
-	num_channels = g_slist_length(o->sdi->channels);
+	num_channels = g_slist_length(sr_output_channels(o));
 
 	/* timestamp */
 	t = time(NULL);
@@ -136,7 +153,7 @@ static GString *gen_header(const struct sr_output *o)
 		g_string_append_printf(header, " at %s", samplerate_s);
 		g_free(samplerate_s);
 	}
-	g_string_append_printf(header, "\n$end\n");
+	g_string_append_c(header, '\n');
 
 	/* timescale */
 	/* VCD can only handle 1/10/100 (s - fs), so scale up first */
@@ -146,6 +163,19 @@ static GString *gen_header(const struct sr_output *o)
 		ctx->period = SR_MHZ(1);
 	else
 		ctx->period = SR_KHZ(1);
+
+	/* VCD has no trigger of its own: name it in the comment, with the
+	 * timestamp it has in this file (rounded like the others). */
+	if (ctx->has_trigger) {
+		g_string_append_printf(header, "  Trigger at sample %" PRIu64,
+				ctx->trigger_pos);
+		if (ctx->samplerate != 0)
+			g_string_append_printf(header, " (#%.0f)",
+					(double)ctx->trigger_pos / ctx->samplerate * ctx->period);
+		g_string_append_c(header, '\n');
+	}
+	g_string_append(header, "$end\n");
+
 	frequency_s = sr_period_string(ctx->period);
 	g_string_append_printf(header, "$timescale %s $end\n", frequency_s);
 	g_free(frequency_s);
@@ -155,7 +185,7 @@ static GString *gen_header(const struct sr_output *o)
 
 	/* Wires / channels */
     p = 0;
-	for (i = 0, l = o->sdi->channels; l; l = l->next, i++) {
+	for (i = 0, l = sr_output_channels(o); l; l = l->next, i++) {
 		ch = l->data;
 		if (ch->type != SR_CHANNEL_LOGIC)
 			continue;
@@ -232,7 +262,7 @@ static int receive(const struct sr_output *o, const struct sr_datafeed_packet *p
 						>> (index % 8)) & 1;
 
 				/* VCD only contains deltas/changes of signals. */
-				if (prevbit == curbit && ctx->samplecount > 0)
+				if (prevbit == curbit && ctx->samplecount > ctx->first_sample)
 					continue;
 
 				/* Output timestamp of subsequent signal changes. */

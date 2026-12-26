@@ -41,6 +41,11 @@
 #include <math.h>
 #include <QWheelEvent>
 #include <QScrollBar>
+#include <QToolTip>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMenu>
+#include <QHelpEvent>
 
 #include "../config/appconfig.h"
 #include "../dsvdef.h"
@@ -159,7 +164,40 @@ bool Viewport::event(QEvent *event)
 {
     if (event->type() == QEvent::NativeGesture)
         return gestureEvent(static_cast<QNativeGestureEvent*>(event));
+
+    // Hovering a decoded value shows its full text, which may be shortened
+    // on screen when it doesn't fit.
+    if (event->type() == QEvent::ToolTip) {
+        QHelpEvent *help = static_cast<QHelpEvent*>(event);
+        if (_type == TIME_VIEW && _action_type == NO_ACTION &&
+            _view.session().get_device()->get_work_mode() == LOGIC) {
+            std::vector<Trace*> traces;
+            _view.get_traces(_type, traces);
+            for (auto t : traces) {
+                if (t->signal_type() != SR_CHANNEL_DECODER || !t->enabled())
+                    continue;
+                QStringList texts;
+                QString row_title;
+                if (((DecodeTrace*)t)->get_annotation_at(help->pos(), texts, row_title)) {
+                    QToolTip::showText(help->globalPos(), texts.front(), this);
+                    return true;
+                }
+            }
+        }
+        QToolTip::hideText();
+        event->ignore();
+        return true;
+    }
+
     return QWidget::event(event);
+}
+
+// Whether a logic channel's row reaches into a viewport of this height.
+// Channels scrolled out of view cost as much to paint as the visible ones.
+static bool logic_row_in_view(Trace *t, int height)
+{
+    const int half_height = t->get_totalHeight() / 2 + View::SignalMargin;
+    return t->get_y() + half_height >= 0 && t->get_y() - half_height <= height;
 }
 
 void Viewport::paintEvent(QPaintEvent *event)
@@ -199,12 +237,18 @@ void Viewport::doPaint()
     _view.get_traces(_type, traces);
 
     for(auto t : traces){
+        if (t->signal_type() == SR_CHANNEL_LOGIC && !logic_row_in_view(t, height()))
+            continue;
         t->paint_back(p, 0, _view.get_view_width(), fore, back);
         if (_view.back_ready())
             break;
     }
 
     int mode = _view.session().get_device()->get_work_mode();
+
+    // Under the traces: bands between cursor pairs.
+    if (_type == TIME_VIEW && AppConfig::Instance().appOptions.cursorBandShade)
+        paintCursorBands(p);
 
     if (mode == LOGIC || _view.session().is_instant())
     {
@@ -257,9 +301,143 @@ void Viewport::doPaint()
     if (_view.get_signalHeight() != _curSignalHeight)
             _curSignalHeight = _view.get_signalHeight();
 
+    if (_type == TIME_VIEW && AppConfig::Instance().appOptions.cursorDeltaBand)
+        paintCursorDeltas(p, fore, back);
+
     paintYScaleBadge(p, fore, back);
 
 	p.end();
+}
+
+// Cursors are paired by number: 1-2, 3-4, ... Each pair gets a shaded band
+// (under the traces) and a label with the time between them (on top).
+void Viewport::paintCursorBands(QPainter &p)
+{
+    if (!_view.cursors_shown())
+        return;
+
+    const bool has_hoff = _view.session().is_stopped_status();
+    auto &cursor_list = _view.get_cursorList();
+    auto i = cursor_list.begin();
+
+    while (i != cursor_list.end()) {
+        Cursor *c1 = *i++;
+        if (i == cursor_list.end())
+            break;
+        Cursor *c2 = *i++;
+
+        double x1 = _view.index2pixel(c1->index(), has_hoff);
+        double x2 = _view.index2pixel(c2->index(), has_hoff);
+        if (x1 > x2)
+            std::swap(x1, x2);
+        if (x2 < 0 || x1 > width())
+            continue;
+
+        QColor colour = Ruler::GetColorByCursorOrder(c1->order());
+        colour.setAlpha(20);
+        p.fillRect(QRectF(x1, 0, x2 - x1, height()), colour);
+    }
+}
+
+void Viewport::paintCursorDeltas(QPainter &p, QColor fore, QColor back)
+{
+    if (!_view.cursors_shown())
+        return;
+
+    const uint64_t samplerate = _view.session().cur_snap_samplerate();
+    if (samplerate == 0)
+        return;
+
+    const bool has_hoff = _view.session().is_stopped_status();
+    auto &cursor_list = _view.get_cursorList();
+    auto i = cursor_list.begin();
+
+    p.save();
+    QFont font = p.font();
+    font.setStretch(QFont::Unstretched);
+    p.setFont(font);
+    const QFontMetrics fm = p.fontMetrics();
+
+    while (i != cursor_list.end()) {
+        Cursor *c1 = *i++;
+        if (i == cursor_list.end())
+            break;
+        Cursor *c2 = *i++;
+
+        const uint64_t i1 = c1->index();
+        const uint64_t i2 = c2->index();
+        const int64_t delta = (i2 > i1) ? (int64_t)(i2 - i1) : (int64_t)(i1 - i2);
+        if (delta == 0)
+            continue;
+
+        double x1 = _view.index2pixel(i1, has_hoff);
+        double x2 = _view.index2pixel(i2, has_hoff);
+        if (x1 > x2)
+            std::swap(x1, x2);
+        if (x2 < 0 || x1 > width())
+            continue;
+
+        QString time = Ruler::format_real_time(delta, samplerate);
+        if (time.startsWith('+'))
+            time.remove(0, 1);
+        const QString text = QString("%1-%2: %3t %4  (%5)")
+                                 .arg(c1->order()).arg(c2->order())
+                                 .arg(QChar(0x0394)) // Greek capital delta
+                                 .arg(time)
+                                 .arg(Ruler::format_real_freq(delta, samplerate));
+
+        const int text_w = fm.boundingRect(text).width();
+        const int box_w = text_w + 12;
+        const int box_h = fm.height() + 4;
+        double left = (x1 + x2) / 2 - box_w / 2.0;
+        left = std::max(2.0, std::min(left, (double)width() - box_w - 2));
+        const QRectF box(left, 3, box_w, box_h);
+
+        QColor edge = Ruler::GetColorByCursorOrder(c1->order());
+        edge.setAlpha(255);
+        QColor fill(back);
+        fill.setAlpha(225);
+        fore.setAlpha(255);
+
+        p.setPen(QPen(edge, 1));
+        p.setBrush(fill);
+        p.drawRoundedRect(box, 4, 4);
+        p.setPen(fore);
+        p.drawText(box, Qt::AlignCenter, text);
+    }
+    p.restore();
+}
+
+// Right-click on a decoded value: offers to copy its text. Returns true if
+// there was a decoded value at pos.
+bool Viewport::show_annotation_menu(const QPoint &pos)
+{
+    std::vector<Trace*> traces;
+    _view.get_traces(_type, traces);
+
+    for (auto t : traces) {
+        if (t->signal_type() != SR_CHANNEL_DECODER || !t->enabled())
+            continue;
+
+        QStringList texts;
+        QString row_title;
+        if (!((DecodeTrace*)t)->get_annotation_at(pos, texts, row_title))
+            continue;
+
+        QMenu menu(this);
+        QAction *copyAction = menu.addAction(
+            L_S(STR_PAGE_DLG, S_ID(IDS_DLG_COPY_ANNOTATION), "Copy annotation text"));
+        QAction *copyRowAction = menu.addAction(
+            L_S(STR_PAGE_DLG, S_ID(IDS_DLG_COPY_ANNOTATION_WITH_ROW), "Copy with row name"));
+
+        QAction *chosen = menu.exec(QCursor::pos());
+        if (chosen == copyAction)
+            QGuiApplication::clipboard()->setText(texts.front());
+        else if (chosen == copyRowAction)
+            QGuiApplication::clipboard()->setText(row_title + ": " + texts.front());
+        return true;
+    }
+    return false;
 }
 
 void Viewport::paintCursors(QPainter &p)
@@ -355,11 +533,7 @@ quint64 Viewport::dso_persist_signature() const
     quint64 h = 1469598103934665603ULL;
     auto mix = [&h](quint64 v) { h = (h ^ v) * 1099511628211ULL; };
 
-    double scale = _view.scale();
-    quint64 scale_bits;
-    memcpy(&scale_bits, &scale, sizeof(scale_bits));
-    mix(scale_bits);
-    mix((quint64)_view.x_offset());
+    // Horizontal scale/offset are excluded: ghosts get remapped on zoom/pan.
     mix((quint64)_view.y_offset());
     mix((quint64)_view.get_signalHeight());
     mix((quint64)width() << 32 | (quint64)height());
@@ -398,11 +572,15 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
                 {
                     LogicSignal *logic_signal = (LogicSignal*)t;
 
-                    if (bFirst)
+                    if (bFirst) {
                         end_align_sample = logic_signal->data()->get_ring_sample_count();
+                        bFirst = false;
+                    }
+
+                    if (!logic_row_in_view(t, height()))
+                        continue;
 
                     logic_signal->paint_mid_align_sample(p, 0, t->get_view_rect().right(), fore, back, end_align_sample);
-                    bFirst = false;
                 }
                 else{
                     t->paint_mid(p, 0, t->get_view_rect().right(), fore, back);
@@ -433,6 +611,24 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
             const int persist_ms = AppConfig::Instance().appOptions.dsoPersistenceMs;
             const quint64 persist_sig = dso_persist_signature();
             if (persist_ms > 0 && _view.session().get_device()->get_work_mode() == DSO) {
+                if (persist_sig == _persist_sig && _persist_pixmap.size() == pixmap_size &&
+                    (_persist_scale != _view.scale() || _persist_x_offset != _view.x_offset())) {
+                    // Horizontal zoom/pan: remap the ghosts instead of dropping them.
+                    // Pixel x maps to (x + x_offset) * scale in sample units.
+                    const double k = _persist_scale / _view.scale();
+                    const double dx = ((double)_persist_x_offset * _persist_scale) / _view.scale()
+                                      - (double)_view.x_offset();
+                    QPixmap moved(pixmap_size);
+                    moved.setDevicePixelRatio(dpr);
+                    moved.fill(Qt::transparent);
+                    QPainter mp(&moved);
+                    mp.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                    mp.translate(dx, 0);
+                    mp.scale(k, 1.0);
+                    mp.drawPixmap(0, 0, _persist_pixmap);
+                    mp.end();
+                    _persist_pixmap = moved;
+                }
                 if (persist_sig != _persist_sig || _persist_pixmap.size() != pixmap_size ||
                     _persist_pixmap.devicePixelRatio() != dpr || _pixmap.isNull()) {
                     _persist_pixmap = QPixmap(pixmap_size);
@@ -454,6 +650,8 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
                     gp.drawPixmap(0, 0, _pixmap);
                 }
                 _persist_sig = persist_sig;
+                _persist_scale = _view.scale();
+                _persist_x_offset = _view.x_offset();
                 _persist_clock.restart();
             }
             else if (!_persist_pixmap.isNull()) {
@@ -638,7 +836,7 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
             if (_view.session().get_device()->is_hardware())
             {
                 if (_view.session().dso_data_is_out_off_range()){
-                    QString data_status = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DATA_OUT_OFF_RANGE), "Out off range");
+                    QString data_status = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DATA_OUT_OFF_RANGE), "Data out of range");
                     data_status += "! ";
                     p.setPen(QColor(255,0,0,200));
                     p.drawText(_view.get_view_rect(), Qt::AlignRight | Qt::AlignTop, data_status);
@@ -1408,7 +1606,17 @@ void Viewport::onLogicMouseRelease(QMouseEvent *event)
         }
         case LOGIC_ZOOM:
         {
-            if (event->pos().x() != _mouse_down_point.x()) {
+            const int drag = abs(event->pos().x() - _mouse_down_point.x());
+            if (drag <= ClickMaxDrag) {
+                // A right click, not a zoom: offer to copy the annotation under the mouse.
+                set_action(NO_ACTION);
+                if (event->button() == Qt::RightButton) {
+                    if (!show_cursor_menu_at(event->pos()))
+                        show_annotation_menu(event->pos());
+                }
+                break;
+            }
+            {
                 int64_t newOffset = _view.x_offset() + (min(event->pos().x(), _mouse_down_point.x()));
                 const double newScale = max(min(_view.scale() * abs(event->pos().x() - _mouse_down_point.x()) / _view.get_view_width(),
                                                 _view.get_maxscale()), _view.get_minscale());
@@ -1423,6 +1631,30 @@ void Viewport::onLogicMouseRelease(QMouseEvent *event)
         default:
             break;
     }
+}
+
+bool Viewport::show_cursor_menu_at(const QPoint &pos)
+{
+    if (!_view.cursors_shown())
+        return false;
+
+    // The nearest cursor line within reach.
+    Cursor *near = NULL;
+    int64_t best = HitCursorMargin + 1;
+
+    for (auto c : _view.get_cursorList()) {
+        const int64_t d = qAbs((int64_t)_view.index2pixel(c->index()) - pos.x());
+        if (d < best) {
+            best = d;
+            near = c;
+        }
+    }
+
+    if (near == NULL)
+        return false;
+
+    _view.show_cursor_menu(near, QCursor::pos());
+    return true;
 }
 
 void Viewport::onDsoMouseRelease(QMouseEvent *event)
@@ -1539,6 +1771,11 @@ void Viewport::mouseReleaseEvent(QMouseEvent *event)
         update(UpdateEventType::UPDATE_EV_MS_UP);
         return;
     }
+
+    // A middle-button drag scrolls vertically (see mouseMoveEvent); land on
+    // a channel once it ends, as a scroll bar drag does.
+    if (event->button() == Qt::MiddleButton)
+        _view.snap_v_scroll();
 
     int mode = _view.session().get_device()->get_work_mode();
 
@@ -1745,7 +1982,7 @@ void Viewport::wheelEvent(QWheelEvent *event)
             }
             // Vertical scrolling is interpreted as zooming in/out
             else if(doVScroll) {
-                _view.verticalScrollBar()->setValue(_view.verticalScrollBar()->value() - delta);
+                _view.scroll_v_by_wheel(delta);
             } else {
                 _view.zoom(zoom_scale, x);
             }
@@ -1980,9 +2217,6 @@ void Viewport::measure()
                         _cur_aftX = _view.hover_point().x();
                         _cur_midY = logicSig->get_y();
 
-                        _em_rising = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_RISING), "Rising: ") + QString::number(_edge_rising);
-                        _em_falling = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FALLING), "Falling: ") + QString::number(_edge_falling);
-                        _em_edges = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_Edges_1), "Edges: ") + QString::number(_edge_rising + _edge_falling);
 
                         break;
                     }
@@ -2050,6 +2284,118 @@ void Viewport::measure()
     measure_updated();
 }
 
+// The measurement box beside the mouse: one line per measurement, with its
+// label on the left and its value on the right; a sample count gets a line of
+// its own below. Thin lines separate the measurements. The box is kept inside
+// the view. Used by the floating measurement and by the manual ones (edge
+// count, edge to edge).
+void Viewport::paintMeasureBalloon(QPainter &p, QColor fore, QColor back,
+                                   const std::vector<MeasureRow> &rows)
+{
+    if (rows.empty())
+        return;
+
+    p.save();
+
+    // Scale the box together with the traces/text.
+    const double sc = _view.get_trace_font_scale();
+
+    // Use an explicit (scaled, non-condensed) font so the text and its box
+    // stay consistent regardless of prior painter state.
+    QFont measure_font = p.font();
+    measure_font.setStretch(QFont::Unstretched);
+    float mfSize = AppConfig::Instance().GetTraceFontSize();
+    measure_font.setPointSizeF(mfSize * sc);
+    p.setFont(measure_font);
+    const QFontMetrics fm = p.fontMetrics();
+
+    // Measure the (localized) labels too: translations run longer
+    // than English (e.g. German "Tastverhältnis: " for "Duty Cycle: ").
+    int label_w = 0, value_w = 0, extra_w = 0;
+    int lines = 0;
+    for (const MeasureRow &r : rows) {
+        label_w = max(label_w, fm.boundingRect(r.label.trimmed()).width());
+        value_w = max(value_w, fm.boundingRect(r.value).width());
+        lines++;
+        if (!r.extra.isEmpty()) {
+            extra_w = max(extra_w, fm.boundingRect(r.extra.simplified()).width());
+            lines++;
+        }
+    }
+
+    const double pad = 5.0 * sc;
+    const double gap = 20.0 * sc;
+    const double row_h = max(20.0 * sc, fm.height() + 2.0);
+    const int typical_width = (int)(pad * 2 + max(label_w + gap + value_w, (double)extra_w));
+    const double box_h = pad * 2 + row_h * lines;
+
+    const int hoverpoint_x = _view.hover_point().x();
+    const int hoverpoint_y = _view.hover_point().y();
+    const double width = _view.get_view_width() - _view.verticalScrollBar()->geometry().width();
+    // Drawn in viewport coordinates, so clamp against this widget's
+    // own height less whatever the status bar covers. The old
+    // View::StatusHeight constant is the LOGIC height - in DSO the
+    // bar is 55px and the popup ended up behind it.
+    const double height = this->height() - _view.get_status_overlap();
+    const double left = hoverpoint_x;
+    const double top = hoverpoint_y;
+    const double right = left + typical_width;
+    const double bottom = top + box_h;
+    double hover_x, hover_y;
+    if(right > width) {
+        hover_x = left - typical_width - MouseEdgeClearance;
+    } else {
+        hover_x = left + MousePointerClearance;
+    }
+    if(bottom > height) {
+        hover_y = top - box_h - MousePointerClearance;
+        if(right <= width) {
+            hover_x = left + MouseEdgeClearance;
+        }
+    } else {
+        hover_y = top + MousePointerClearance;
+    }
+    // In a narrow view neither side of the mouse may have room:
+    // keep the box inside the view rather than cut off at an edge.
+    hover_x = std::max(0.0, std::min(hover_x, width - typical_width));
+    hover_y = std::max(0.0, std::min(hover_y, height - box_h));
+
+    // Solid: the background colour with a little of the text colour in it,
+    // so the box stands out from the view behind it. An outline and the
+    // lines between the measurements use the text colour.
+    QColor solid((back.red() * 85 + fore.red() * 15) / 100,
+                 (back.green() * 85 + fore.green() * 15) / 100,
+                 (back.blue() * 85 + fore.blue() * 15) / 100);
+    QColor line_colour(fore.red(), fore.green(), fore.blue(), 170);
+    p.setPen(QPen(line_colour, 1));
+    p.setBrush(solid);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.drawRoundedRect(QRectF(hover_x + 0.5, hover_y + 0.5, (double)typical_width - 1, box_h - 1),
+                      4 * sc, 4 * sc);
+    const double tw = (double)typical_width - 2 * pad;
+    double y = hover_y + pad;
+
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (i > 0) {
+            // A line between the measurements.
+            p.setPen(QPen(line_colour, 1));
+            p.drawLine(QLineF(hover_x + pad, y, hover_x + pad + tw, y));
+        }
+        p.setPen(rows[i].colour);
+        const QRectF line_rect(hover_x + pad, y, tw, row_h);
+        p.drawText(line_rect, Qt::AlignLeft | Qt::AlignVCenter, rows[i].label.trimmed());
+        p.drawText(line_rect, Qt::AlignRight | Qt::AlignVCenter, rows[i].value);
+        y += row_h;
+        if (!rows[i].extra.isEmpty()) {
+            p.drawText(QRectF(hover_x + pad, y, tw, row_h),
+                       Qt::AlignRight | Qt::AlignVCenter, rows[i].extra.simplified());
+            y += row_h;
+        }
+    }
+
+    p.restore();
+}
+
 void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
 {
     const int line_width = 1;
@@ -2069,7 +2415,9 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
     p.setPen(QPen(hover_color, 1, Qt::DashLine));
     p.drawLine(QLineF(hoverpoint_x, 0, hoverpoint_x, _view.get_view_height()));
 
-    if (_action_type == NO_ACTION &&
+    // The brackets and the value box at the mouse belong to the floating
+    // measurement: hidden while "Enable floating measurement" is off.
+    if (_measure_en && _action_type == NO_ACTION &&
         _measure_type == LOGIC_FREQ) {
         int widthY = _cur_midY - 4;
         int periodY = _cur_midY + 4;
@@ -2132,101 +2480,16 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
         }
 
         if (_measure_en) {
-            // Scale the hover info popup together with the traces/text.
-            const double sc = _view.get_trace_font_scale();
-
-            // Use an explicit (scaled, non-condensed) font so the popup text
-            // and its box stay consistent regardless of prior painter state.
-            QFont measure_font = p.font();
-            measure_font.setStretch(QFont::Unstretched);
-            float mfSize = AppConfig::Instance().GetTraceFontSize();
-            measure_font.setPointSizeF(mfSize * sc);
-            p.setFont(measure_font);
-
-            int typical_width = p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, _mm_width_time).width();
-            typical_width = max(typical_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, _mm_period_time).width());
-            typical_width = max(typical_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, _mm_freq).width());
-            typical_width = max(typical_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, _mm_duty).width());
-
-            // Measure the (localized) row labels too - a flat padding guess
-            // isn't enough once translations run longer than English (e.g.
-            // German "Tastverhältnis: " for "Duty Cycle: "), which is what
-            // caused the label and value text to overlap in the same row.
-            const QString label_width_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_WIDTH), "Width: ");
-            const QString label_period_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_PERIOD), "Period: ");
-            const QString label_freq_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FREQUENCY), "Frequency: ");
-            const QString label_duty_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DUTY_CYCLE), "Duty Cycle: ");
-            int label_width = p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, label_width_str).width();
-            label_width = max(label_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, label_period_str).width());
-            label_width = max(label_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, label_freq_str).width());
-            label_width = max(label_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-                Qt::AlignLeft | Qt::AlignTop, label_duty_str).width());
-
-            typical_width = typical_width + label_width + (int)(40 * sc);
-
-            const QString mm_period_samples_long = _mm_period_samples + " " + L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SAMPLES), " samples");
-            const QString mm_width_samples_long = _mm_width_samples + " " + L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SAMPLES), " samples");
-            const double box_h = 140.0 * sc;
-            const double pad = 5.0 * sc;
-            const double row_h = 20.0 * sc;
-            const double width = _view.get_view_width() - _view.verticalScrollBar()->geometry().width();
-            // Drawn in viewport coordinates, so clamp against this widget's
-            // own height less whatever the status bar covers. The old
-            // View::StatusHeight constant is the LOGIC height - in DSO the
-            // bar is 55px and the popup ended up behind it.
-            const double height = this->height() - _view.get_status_overlap();
-            const double left = hoverpoint_x;
-            const double top = hoverpoint_y;
-            const double right = left + typical_width;
-            const double bottom = top + box_h;
-            double hover_x, hover_y;
-            if(right > width) {
-                hover_x = left - typical_width - MouseEdgeClearance;
-            } else {
-                hover_x = left + MousePointerClearance;
-            }
-            if(bottom > height) {
-                hover_y = top - box_h - MousePointerClearance;
-                if(right <= width) {
-                    hover_x = left + MouseEdgeClearance;
-                }
-            } else {
-                hover_y = top + MousePointerClearance;
-            }
-            QPointF org_pos = QPointF(hover_x, hover_y);
-            const double tw = (double)typical_width - 2 * pad;
-            QRectF measure_rect  = QRectF(org_pos.x(), org_pos.y(), (double)typical_width, box_h);
-            QRectF measure1_rect = QRectF(org_pos.x()+pad, org_pos.y()+pad,        tw, row_h);
-            QRectF measure2_rect = QRectF(org_pos.x()+pad, org_pos.y()+25.0*sc,    tw, row_h);
-            QRectF measure3_rect = QRectF(org_pos.x()+pad, org_pos.y()+50.0*sc,    tw, row_h);
-            QRectF measure4_rect = QRectF(org_pos.x()+pad, org_pos.y()+70.0*sc,    tw, row_h);
-            QRectF measure5_rect = QRectF(org_pos.x()+pad, org_pos.y()+95.0*sc,    tw, row_h);
-            QRectF measure6_rect = QRectF(org_pos.x()+pad, org_pos.y()+115.0*sc,   tw, row_h);
-
-            p.setPen(Qt::NoPen);
-            p.setBrush(back.black() > 0x80 ? View::TransparentLightBlue : View::TransparentLightYellow);
-            p.drawRect(measure_rect);
-
-            p.setPen(active_color);
-            p.drawText(measure1_rect, Qt::AlignLeft | Qt::AlignVCenter, label_width_str);
-            p.drawText(measure1_rect, Qt::AlignRight | Qt::AlignVCenter,_mm_width_time);
-            p.drawText(measure2_rect, Qt::AlignRight | Qt::AlignVCenter,mm_width_samples_long);
-            p.setPen(active_color2);
-            p.drawText(measure3_rect, Qt::AlignLeft | Qt::AlignVCenter, label_period_str);
-            p.drawText(measure3_rect, Qt::AlignRight | Qt::AlignVCenter, _mm_period_time);
-            p.drawText(measure4_rect, Qt::AlignRight | Qt::AlignVCenter, mm_period_samples_long);
-            p.setPen(active_color);
-            p.drawText(measure5_rect, Qt::AlignLeft | Qt::AlignVCenter, label_freq_str);
-            p.drawText(measure5_rect, Qt::AlignRight | Qt::AlignVCenter, _mm_freq);
-            p.drawText(measure6_rect, Qt::AlignLeft | Qt::AlignVCenter, label_duty_str);
-            p.drawText(measure6_rect, Qt::AlignRight | Qt::AlignVCenter, _mm_duty);
+            const QString samples_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SAMPLES), " samples");
+            const std::vector<MeasureRow> rows = {
+                { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_WIDTH), "Width: "), _mm_width_time,
+                  _mm_width_samples + " " + samples_str, active_color },
+                { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_PERIOD), "Period: "), _mm_period_time,
+                  _mm_period_samples + " " + samples_str, active_color2 },
+                { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FREQUENCY), "Frequency: "), _mm_freq, QString(), active_color },
+                { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DUTY_CYCLE), "Duty Cycle: "), _mm_duty, QString(), active_color },
+            };
+            paintMeasureBalloon(p, fore, back, rows);
         }
     }
 
@@ -2315,9 +2578,10 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
             if (have_hover_index) {
                 MRow r;
                 r.name = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME), "Time");
-                r.val = _view.get_ruler()->format_real_time(
-                    hover_sample_index - _view.session().get_trigger_pos(),
-                    _view.session().cur_snap_samplerate());
+                r.val = _view.get_ruler()->format_real_time_fixed(
+                    (int64_t)hover_sample_index - (int64_t)_view.time_origin(),
+                    _view.session().cur_snap_samplerate(),
+                    _view.time_from_trigger());
                 r.colour = fore;
                 rows.insert(rows.begin(), r);
             }
@@ -2338,6 +2602,24 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
 
             int name_w = 0, val_w = p.boundingRect(0, 0, INT_MAX, INT_MAX,
                 Qt::AlignLeft | Qt::AlignVCenter, val_w_template).width();
+
+            // The time has three decimals, so its width follows the unit only.
+            // Reserve the widest one the visible span can show.
+            const uint64_t time_rate = _view.session().cur_snap_samplerate();
+            if (have_hover_index && time_rate > 0) {
+                const int64_t origin = (int64_t)_view.time_origin();
+                const double span = max(
+                    fabs((double)((int64_t)_view.pixel2index(0) - origin)),
+                    fabs((double)((int64_t)_view.pixel2index(_view.get_view_width()) - origin)));
+                const double span_ps = span * (1e12 / time_rate);
+                const int top = span_ps >= 1
+                    ? std::min(5, (int)floor(log10(span_ps)) / 3 + 1) : 1;
+                for (int k = 1; k <= top; k++) {   // 1 = ps ... 5 = s
+                    val_w = max(val_w, p.boundingRect(0, 0, INT_MAX, INT_MAX,
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        "-999.999" + Ruler::time_unit(k)).width());
+                }
+            }
             for (auto &r : rows) {
                 name_w = max(name_w, p.boundingRect(0, 0, INT_MAX, INT_MAX,
                     Qt::AlignLeft | Qt::AlignVCenter, r.name).width());
@@ -2517,35 +2799,16 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
         p.setPen(QPen(active_color, 1, Qt::DashLine));
         p.drawLine(QLineF(_cur_preX, _cur_midY, _cur_preX, hoverpoint_y));
         p.drawLine(QLineF(_cur_aftX, _cur_midY, _cur_aftX, hoverpoint_y));
-        int typical_width = p.boundingRect(0, 0, INT_MAX, INT_MAX,
-            Qt::AlignLeft | Qt::AlignTop, _em_edges).width();
-        typical_width = max(typical_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-            Qt::AlignLeft | Qt::AlignTop, _em_rising).width());
-        typical_width = max(typical_width, p.boundingRect(0, 0, INT_MAX, INT_MAX,
-            Qt::AlignLeft | Qt::AlignTop, _em_falling).width());
 
-        typical_width = typical_width + 60;
-
-        const double width = _view.get_view_width();
-        const double height = _view.viewport()->height();
-        const double left = hoverpoint_x;
-        const double top = hoverpoint_y;
-        const double right = left + typical_width;
-        const double bottom = top + 60;
-        QPointF org_pos = QPointF(right > width ? left - typical_width : left, bottom > height ? top - 80 : top);
-        QRectF measure_rect = QRectF(org_pos.x(), org_pos.y(), (double)typical_width, 60.0);
-        QRectF measure1_rect = QRectF(org_pos.x(), org_pos.y(), (double)typical_width, 20.0);
-        QRectF measure2_rect = QRectF(org_pos.x(), org_pos.y()+20, (double)typical_width, 20.0);
-        QRectF measure3_rect = QRectF(org_pos.x(), org_pos.y()+40, (double)typical_width, 20.0);
-
-        p.setPen(Qt::NoPen);
-        p.setBrush(back.black() > 0x80 ? View::TransparentLightBlue : View::TransparentLightYellow);
-        p.drawRect(measure_rect);
-
-        p.setPen(active_color);
-        p.drawText(measure1_rect, Qt::AlignRight | Qt::AlignVCenter, _em_edges);
-        p.drawText(measure2_rect, Qt::AlignRight | Qt::AlignVCenter, _em_rising);
-        p.drawText(measure3_rect, Qt::AlignRight | Qt::AlignVCenter, _em_falling);
+        const std::vector<MeasureRow> rows = {
+            { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_Edges_1), "Edges: "),
+              QString::number(_edge_rising + _edge_falling), QString(), active_color },
+            { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_RISING), "Rising: "),
+              QString::number(_edge_rising), QString(), active_color },
+            { L_S(STR_PAGE_DLG, S_ID(IDS_DLG_FALLING), "Falling: "),
+              QString::number(_edge_falling), QString(), active_color },
+        };
+        paintMeasureBalloon(p, fore, back, rows);
     }
 
     if (_action_type == LOGIC_JUMP) {
@@ -2578,31 +2841,22 @@ void Viewport::paintMeasure(QPainter &p, QColor fore, QColor back)
                 };
                 p.drawPoints(aft_points, countof(aft_points));
             }
-            int64_t delta = max(_edge_start, _edge_end) - min(_edge_start, _edge_end);
-            QString delta_text = _view.get_index_delta(_edge_start, _edge_end) +
-                                 "/" + QString::number(delta);
-            QFontMetrics fm = this->fontMetrics();
-
-            const int rectW = fm.boundingRect(delta_text).width() + 60;
-            const int rectH = fm.height() + 10;
-
-            const int rectY = (height() - hoverpoint_x < rectH + 20) ? hoverpoint_y - 10 - rectH : hoverpoint_y + 20;
-            const int rectX = (width() - hoverpoint_x < rectW) ? hoverpoint_x - rectW : hoverpoint_x;
-            QRectF jump_rect = QRectF(rectX, rectY, rectW, rectH);
-
-            p.setPen(Qt::NoPen);
-            p.setBrush(View::TransparentLightBlue);
-            p.drawRect(jump_rect);
-
-            p.setPen(active_color);
-            p.setBrush(Qt::NoBrush);
-            p.drawText(jump_rect, Qt::AlignCenter | Qt::AlignVCenter, delta_text);
-
             QPainterPath path(QPoint(_cur_preX, _cur_preY));
             QPoint c1((_cur_preX+_cur_aftX)/2, _cur_preY);
             QPoint c2((_cur_preX+_cur_aftX)/2, _cur_aftY);
             path.cubicTo(c1, c2, QPoint(_cur_aftX, _cur_aftY));
             p.drawPath(path);
+
+            // Time and samples between the two edges, laid out like the
+            // floating measurement's Width and Period rows.
+            const uint64_t delta = max(_edge_start, _edge_end) - min(_edge_start, _edge_end);
+            const QString samples_str = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_SAMPLES), " samples");
+            const std::vector<MeasureRow> rows = {
+                { QString(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME), "Time")) + ":",
+                  _view.get_index_delta(_edge_start, _edge_end),
+                  _view.get_ruler()->format_samples(delta) + " " + samples_str, active_color },
+            };
+            paintMeasureBalloon(p, fore, back, rows);
         }
     }
 }

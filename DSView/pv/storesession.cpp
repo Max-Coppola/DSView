@@ -209,7 +209,9 @@ bool StoreSession::save_start()
         else
         {
             if (_thread.joinable()) _thread.join();
-            _is_busy = true; // before the thread runs, so a poller never sees an idle store
+            // Busy from here, not from when the thread gets going, so a poll
+            // straight after this can't mistake the save for finished.
+            _is_busy = true;
             _thread = std::thread(&StoreSession::save_proc, this, snapshot);
             return !_has_error;
         }
@@ -279,6 +281,9 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
         _unit_count = end_index / 8 * to_save_probes;
     }
 
+    // end_block is 0 both for "no end" and for an end in the first block.
+    const bool has_end = end_index > 0;
+
     for(auto s : _session->get_signals()) 
     { 
         int ch_type = s->get_type();
@@ -296,7 +301,7 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
             if (i < start_block){
                 continue;
             }
-            if (i > end_block && end_block > 0){
+            if (has_end && i > end_block){
                 break;
             }
 
@@ -305,7 +310,7 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
             uint64_t block_size = logic_snapshot->get_block_size(i);
             bool need_malloc = (block_buf == NULL);
 
-            if (i == end_block && end_offset / 8 < block_size && end_offset > 0){
+            if (has_end && i == end_block && end_offset / 8 < block_size){
                 block_size = end_offset / 8;
             }
 
@@ -315,7 +320,11 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
                 }
                 block_size -= start_offset / 8;
             }
-                
+
+            // A range ending on a block boundary leaves nothing of that block.
+            if (has_end && i == end_block && block_size == 0)
+                break;
+
             if (need_malloc) {
                 block_buf = (uint8_t *)malloc(block_size);
                 if (block_buf == NULL) {
@@ -335,7 +344,7 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
                 if (!_has_error) {
                     _has_error = true;
                     _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_SAVEPROC_ERROR2), 
-                                "Failed to create zip file. Please check write permission of this path.");
+                                "Failed to create zip file. Please check the write permission of this path.");
                 }
                 progress_updated();
 
@@ -439,7 +448,7 @@ void StoreSession::save_analog(pv::data::AnalogSnapshot *analog_snapshot)
                 if (!_has_error) {
                     _has_error = true;
                     _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_SAVEPROC_ERROR2), 
-                            "Failed to create zip file. Please check write permission of this path.");
+                            "Failed to create zip file. Please check the write permission of this path.");
                 }
                 progress_updated();
                 if (_has_error)
@@ -496,7 +505,7 @@ void StoreSession::save_dso(pv::data::DsoSnapshot *dso_snapshot)
                 if (!_has_error) {
                     _has_error = true;
                     _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_SAVEPROC_ERROR2), 
-                            "Failed to create zip file. Please check write permission of this path.");
+                            "Failed to create zip file. Please check the write permission of this path.");
                 }
                 progress_updated();
                 if (_has_error)
@@ -573,7 +582,28 @@ bool StoreSession::meta_gen(data::Snapshot *snapshot, std::string &str)
     }
  
     sprintf(meta, "capturefile = data\n"); str += meta;
-    sprintf(meta, "total samples = %" PRIu64 "\n", snapshot->get_sample_count()); str += meta;
+    uint64_t sample_limit = snapshot->get_sample_count();
+    qint64 trigger_time = _session->get_session_time().toMSecsSinceEpoch();
+    uint64_t trigger_pos = _session->get_trigger_pos();
+    // Full save of a loaded file: keep the recorded trigger timing
+    // instead of resetting it to the current time / position 0.
+    if (mode == LOGIC && _session->get_device()->is_file() && _start_index == 0 && _end_index == 0) {
+        GVariant *acquisition = _session->get_device()->get_config(SR_CONF_FILE_ACQUISITION);
+        if (acquisition) {
+            guint64 limit, position;
+            gint64 timestamp;
+            gboolean has_time, has_position;
+            g_variant_get(acquisition, "(tbxbt)", &limit, &has_time, &timestamp, &has_position, &position);
+            g_variant_unref(acquisition);
+            if (limit >= sample_limit)
+                sample_limit = limit;
+            if (has_time)
+                trigger_time = timestamp;
+            if (has_position)
+                trigger_pos = position;
+        }
+    }
+    sprintf(meta, "total samples = %" PRIu64 "\n", sample_limit); str += meta;
 
     if (mode != LOGIC) {
         sprintf(meta, "total probes = %d\n", snapshot->get_channel_num()); str += meta;
@@ -655,7 +685,7 @@ bool StoreSession::meta_gen(data::Snapshot *snapshot, std::string &str)
         }
     }
     else if (mode == LOGIC) {
-        sprintf(meta, "trigger time = %lld\n", _session->get_session_time().toMSecsSinceEpoch()); str += meta;
+        sprintf(meta, "trigger time = %lld\n", (long long)trigger_time); str += meta;
     }
     else if (mode == ANALOG) {
         data::AnalogSnapshot *analog_snapshot = NULL;
@@ -672,7 +702,7 @@ bool StoreSession::meta_gen(data::Snapshot *snapshot, std::string &str)
             sprintf(meta, "ref max = %d\n", tmp_u32); str += meta;
         }
     }
-    sprintf(meta, "trigger pos = %" PRIu64 "\n", _session->get_trigger_pos()); str += meta;
+    sprintf(meta, "trigger pos = %" PRIu64 "\n", trigger_pos); str += meta;
 
     probecnt = 0; 
 
@@ -831,7 +861,7 @@ bool StoreSession::export_start()
     }
 
     if (_file_name == "" && _sink == NULL){
-        _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTSTART_ERROR3), "No set file name.");
+        _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTSTART_ERROR3), "No file name set.");
         return false;
     }
 
@@ -856,7 +886,9 @@ bool StoreSession::export_start()
     else
     {
         if (_thread.joinable()) _thread.join();
-        _is_busy = true; // before the thread runs, so a poller never sees an idle store
+        // Busy from here, not from when the thread gets going, so a poll
+        // straight after this can't mistake the export for finished.
+        _is_busy = true;
         _thread = std::thread(&StoreSession::export_proc, this, snapshot);
         return !_has_error;
     }
@@ -900,7 +932,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
         channel_type = SR_CHANNEL_ANALOG;
     } else {
         _has_error = true;
-        _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTPROC_ERROR1), "data type don't support.");
+        _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTPROC_ERROR1), "Data type not supported.");
         return;
     }
 
@@ -913,11 +945,31 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
     struct sr_output output;
     output.module = (sr_output_module*) _outModule;
     output.sdi = _session->get_device()->inst();
+    // With logic stacking, the device has only the master's channels.
+    output.channels = _session->get_device()->get_channels();
     output.param = NULL;
     output.start_sample_index = 0;
 
     if (channel_type == SR_CHANNEL_LOGIC){
+        // The samples are copied in whole bytes of 8. Widen the range to
+        // byte boundaries, so the sample numbers the output module writes
+        // match the data it gets.
+        _start_index &= ~(uint64_t)7;
+        if (_end_index > 0)
+            _end_index = (_end_index + 7) & ~(uint64_t)7;
+
         output.start_sample_index = _start_index;
+    }
+
+    // The trigger, for modules that name it (VCD, in its header comment).
+    // A capture without one reports it at sample 0, and a data file keeps
+    // only a nonzero position, so 0 means none: it would be the capture
+    // start anyway.
+    GVariant *triggerGVariant = NULL;
+    if (channel_type == SR_CHANNEL_LOGIC
+        && _session->trigd() && _session->get_trigger_pos() > 0){
+        triggerGVariant = g_variant_new_uint64(_session->get_trigger_pos());
+        g_hash_table_insert(params, (char*)"trigger_pos", triggerGVariant);
     }
 
     auto release_export_params = [&](){
@@ -926,11 +978,15 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
             g_variant_unref(filenameGVariant);
         if (typeGVariant != NULL)
             g_variant_unref(typeGVariant);
+        if (triggerGVariant != NULL)
+            g_variant_unref(triggerGVariant);
     };
 
     if(_outModule->init){
        if(_outModule->init(&output, params) != SR_OK){
         dsv_err("Failed to init export module.");
+        _has_error = true;
+        _error = "Failed to init export module.";
         release_export_params();
         return;
        }
@@ -1042,6 +1098,8 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
 
         if (start_index > logic_snapshot->get_ring_sample_count()){
             dsv_err("ERROR:the start curosr is invalid!");
+            _has_error = true;
+            _error = "The start of the export range is beyond the captured data.";
             _units_stored = -1;
             if (dev == &file) file.close();
             _outModule->cleanup(&output);
@@ -1070,18 +1128,26 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
             _unit_count = end_index;
         }
 
-        for (int blk = 0; !_canceled  &&  blk < blk_num; blk++) {           
+        // end_block is 0 both for "no end" and for an end in the first block.
+        const bool has_end = end_index > 0;
+
+        // The blocks hold whole bytes, so the last one can carry up to 7
+        // bits past the data; don't hand those on as samples.
+        uint64_t samples_left = (has_end ? end_index : logic_snapshot->get_ring_sample_count())
+                                - start_index;
+
+        for (int blk = 0; !_canceled && samples_left > 0 && blk < blk_num; blk++) {
             buf_vec.clear();
             buf_sample.clear();
 
             if (blk < start_block)
                 continue;
-            if (blk > end_block && end_block > 0)
+            if (has_end && blk > end_block)
                 break;
 
             uint64_t block_size = logic_snapshot->get_block_size(blk);
 
-            if (blk == end_block && end_offset / 8 < block_size && end_offset > 0){
+            if (has_end && blk == end_block && end_offset / 8 < block_size){
                 block_size = end_offset / 8;
             }
             if (blk == start_block && start_offset > 0){
@@ -1118,7 +1184,7 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
             uint8_t *xbuf = (uint8_t *)malloc(size * unitsize);
             if (xbuf == NULL) {
                 _has_error = true;
-                _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTPROC_ERROR2), "xbuffer malloc failed.");
+                _error = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_STORESESS_EXPORTPROC_ERROR2), "Buffer malloc failed.");
                 if (dev == &file) file.close();
                 _outModule->cleanup(&output);
                 release_export_params();
@@ -1126,10 +1192,14 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
                 return;
             }
 
-            for(uint64_t i = 0; !_canceled && i < buf_sample_num; i+=usize){
+            for(uint64_t i = 0; !_canceled && samples_left > 0 && i < buf_sample_num; i+=usize){
                 if(buf_sample_num - i < usize){
                     size = buf_sample_num - i;
                 }
+                if (size > samples_left){
+                    size = samples_left;
+                }
+                samples_left -= size;
 
                 memset(xbuf, 0, size * unitsize);
 
@@ -1164,6 +1234,21 @@ void StoreSession::export_exec(data::Snapshot *snapshot)
             if (xbuf){
                 free(xbuf);
                 xbuf = NULL;
+            }
+        }
+
+        // Lets VCD write its closing timestamp, so a reader knows how long
+        // the capture ran after the last change. The other modules ignore it.
+        if (!_canceled){
+            p.type = SR_DF_END;
+            p.status = SR_PKT_OK;
+            p.payload = NULL;
+            p.bExportOriginalData = 0;
+            _outModule->receive(&output, &p, &data_out);
+
+            if (data_out){
+                out << QString::fromUtf8((char*) data_out->str);
+                g_string_free(data_out,TRUE);
             }
         }
     }
@@ -1391,8 +1476,9 @@ bool StoreSession::gen_decoders_json(QJsonArray &array)
         dec_obj["label"] = QString(s->get_name().toUtf8().data());
         dec_obj["stacked decoders"] = stack_array;
         dec_obj["view_index"] = s->get_view_index();
-        dec_obj["colour"] = QJsonValue::fromVariant(s->get_colour());
-
+        // A decoder on its default colour has an invalid QColor, which used
+        // to be written as "#000000" and came back black when loaded.
+        dec_obj["colour"] = s->get_colour().isValid() ? s->get_colour().name() : QString("default");
         auto rows = stack->get_rows_gshow();
         for (auto i = rows.begin(); i != rows.end(); i++) {
             pv::data::decode::Row _row = (*i).first;
@@ -1420,7 +1506,9 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
         return false;
     }
 
-    int dec_index = -1;
+    // Index of the last decoder added. Counted from the decoders there
+    // already: the control interface adds to them.
+    int dec_index = (int)_session->get_decode_signals().size() - 1;
     
     for (const QJsonValue &dec_value : dec_array)
     {
@@ -1471,8 +1559,11 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
         }
 
         if (dec_obj.contains("colour")) {
-            QColor col = QColor(dec_obj["colour"].toString());
-            _session->set_decoder_base_colour(dec_index, col);
+            // "#000000" is what older versions wrote for the default colour.
+            const QString col_str = dec_obj["colour"].toString();
+            QColor col = QColor(col_str);
+            if (col.isValid() && col_str.compare("#000000", Qt::CaseInsensitive) != 0)
+                _session->set_decoder_base_colour(dec_index, col);
         }
         std::list<int> bind_indexs;
 

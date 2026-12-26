@@ -33,6 +33,7 @@ namespace pv {
 namespace view {
 
 class TimeMarker;
+class Cursor;
 class View;
 
 //the rule panel on the top
@@ -57,16 +58,28 @@ private:
 public:
     static QColor GetColorByCursorOrder(int order);
 
+    // Black or white, whichever reads better on fill drawn over background.
+    static QColor GetTextColorOn(const QColor &fill, const QColor &background);
+
 public:
 	Ruler(View &parent);
 
+    // With sign, a positive value gets a '+': an offset, such as a time
+    // from the trigger. Without, a position from the capture start.
     static QString format_time(double t, int prefix,
-        unsigned precision = pricision);
+        unsigned precision = pricision, bool sign = true);
+    // The unit of format_time()'s prefix index, such as "us" for 3.
+    static QString time_unit(int prefix) { return SIPrefixes[prefix] + "s"; }
     static QString format_freq(double period, unsigned int precision = pricision);
     QString format_time(double t);
-    static QString format_real_time(int64_t delta_index, uint64_t sample_rate);
+    // Like format_real_time(), with the unit that fits and a fixed number of
+    // decimals, so the text has a steady width: "-132.469us".
+    static QString format_real_time_fixed(int64_t delta_index, uint64_t sample_rate,
+                                          bool sign = true, unsigned decimals = 3);
+    static QString format_real_time(int64_t delta_index, uint64_t sample_rate,
+                                    bool sign = true);
     static QString format_real_freq(int64_t delta_index, uint64_t sample_rate);
-    static QString format_samples(int64_t delta_index);
+    static QString format_samples(int64_t delta_index, bool sign = true);
 
     TimeMarker* get_grabbed_cursor();
     void set_grabbed_cursor(TimeMarker* grabbed_marker);
@@ -92,7 +105,22 @@ private:
 
     void draw_cursor_sel(QPainter &p);
 
+    /**
+     * Draws the cursor labels. Labels that would overlap are drawn compact
+     * (cursor number only); the one under the mouse or being dragged is
+     * drawn in full, on top.
+     */
+    void paint_cursor_labels(QPainter &p, unsigned int prefix, bool has_hoff, bool show_samples);
+
     int in_cursor_sel_rect(QPointF pos);
+
+    // The boxes of the cursor selection after the first: the numbered
+    // cursors, then, in the right-click (go to) selection, the search and
+    // trigger cursors that are shown.
+    int cursor_sel_count();
+
+    // The cursor whose label is at pos, or NULL.
+    Cursor* cursor_label_at(const QPoint &pos);
 
     QRectF get_cursor_sel_rect(int index);
 
@@ -107,6 +135,7 @@ private:
     int _cursor_sel_x;
 
 	TimeMarker *_grabbed_marker;
+    Cursor *_front_label; // label drawn in full on top; compared only, never dereferenced
 
     double _min_period;
 

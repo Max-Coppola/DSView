@@ -32,12 +32,16 @@
 #include <QDialogButtonBox>
 #include <QScrollArea>
 #include <QApplication>
+#include <algorithm>
+#include <set>
+#include <vector>
 #include "decodetrace.h"
 #include "../sigsession.h"
 #include "../data/decoderstack.h"
 #include "../data/decode/decoder.h"
 #include "../data/logicsnapshot.h"
 #include "../data/decode/annotation.h"
+#include "../data/decode/rowdata.h"
 #include "../view/logicsignal.h"
 #include "../view/view.h"
 #include "../widgets/decodergroupbox.h"
@@ -263,32 +267,6 @@ void DecodeTrace::paint_back(QPainter &p, int left, int right, QColor fore, QCol
     };
     p.drawPolygon(start_points, countof(start_points));
     p.drawPolygon(end_points, countof(end_points));
-
-    // --draw headings
-    const int row_height = _view->get_signalHeight();
-    for (size_t i = 0; i < _cur_row_headings.size(); i++)
-    {
-        const int y = i * row_height + get_y() - _totalHeight * 0.5;
-
-        p.setPen(QPen(Qt::NoPen));
-        p.setBrush(QApplication::palette().brush(QPalette::WindowText));
-
-        const QRect r(left + ArrowSize * 2, y,
-            right - left, row_height / 2);
-        const QString h(_cur_row_headings[i]);
-        const int f = Qt::AlignLeft | Qt::AlignVCenter |
-            Qt::TextDontClip;
-        const QPointF points[] = {
-            QPointF(left, r.center().y() - ArrowSize),
-            QPointF(left + ArrowSize, r.center().y()),
-            QPointF(left, r.center().y() + ArrowSize)
-        };
-        p.drawPolygon(points, countof(points));
-
-        // Draw the text
-        p.setPen(fore);
-        p.drawText(r, f, h);
-    }
 }
 
 void DecodeTrace::paint_mid(QPainter &p, int left, int right, QColor fore, QColor back)
@@ -360,12 +338,35 @@ void DecodeTrace::paint_mid(QPainter &p, int left, int right, QColor fore, QColo
                         if ((max_annWidth > 100) ||
                             (max_annWidth > 10 && (min_annWidth > 1 || samples_per_pixel < 50)) ||
                             (max_annWidth == 0 && samples_per_pixel < 10)) {
-                            std::vector<Annotation*> annotations;
-                            _decoder_stack->get_annotation_subset(annotations, row,
-                                start_sample, end_sample);
+                            double last_x = -1;
 
-                            if (!annotations.empty()) {
-                                double last_x = -1;
+                            // Annotations narrower than a pixel next to each other
+                            // make a solid bar; draw those runs as one bar.
+                            const double merge_pixels = 1.0;
+                            const bool merge_instants = min(min_annWidth, (double)annotation_height) < merge_pixels;
+                            std::vector<AnnotationSpan> spans;
+
+                            if (_decoder_stack->get_annotation_spans(spans, row,
+                                    start_sample, end_sample, samples_per_pixel,
+                                    merge_pixels, merge_instants)) {
+                                for (const AnnotationSpan &span : spans) {
+                                    if (span.last == NULL)
+                                        draw_annotation(*span.ann, p,
+                                            annotation_height, left, right,
+                                            samples_per_pixel, pixels_offset, y,
+                                            local_row, min_annWidth, fore, back, last_x);
+                                    else
+                                        draw_annotation_run(*span.ann, *span.last, p,
+                                            annotation_height, left, right,
+                                            samples_per_pixel, pixels_offset, y,
+                                            local_row, min_annWidth);
+                                }
+                            }
+                            else {
+                                // Overlapping or out of order: check every annotation.
+                                std::vector<Annotation*> annotations;
+                                _decoder_stack->get_annotation_subset(annotations, row,
+                                    start_sample, end_sample);
 
                                 for(Annotation *a : annotations){
                                     draw_annotation(*a, p,
@@ -392,15 +393,147 @@ void DecodeTrace::paint_mid(QPainter &p, int left, int right, QColor fore, QColo
     }
 }
 
+bool DecodeTrace::get_annotation_at(const QPoint &pt, QStringList &texts, QString &row_title)
+{
+    using namespace pv::data::decode;
+
+    // How far from an annotation, in pixels, a click still hits it.
+    const double HitMargin = 3;
+    // Ranges narrower than this are covered by their neighbours on screen.
+    const double MinVisibleWidth = 4;
+
+    assert(_decoder_stack);
+    assert(_view);
+
+    double samplerate = _decoder_stack->samplerate();
+    if (samplerate == 0.0)
+        samplerate = 1.0;
+
+    const double samples_per_pixel = samplerate * _view->scale();
+    const int64_t pixels_offset = _view->x_offset();
+    const int annotation_height = _view->get_signalHeight();
+
+    // Same row layout as paint_mid().
+    int y = get_y() - (_totalHeight - annotation_height) * 0.5;
+
+    for (auto dec : _decoder_stack->stack()) {
+        if (!dec->shown()) {
+            y += annotation_height;
+            continue;
+        }
+
+        const std::map<const Row, bool> rows = _decoder_stack->get_rows_gshow();
+        for (auto i = rows.begin(); i != rows.end(); i++) {
+            if ((*i).first.decoder() != dec->decoder() ||
+                !_decoder_stack->has_annotations((*i).first) || !(*i).second)
+                continue;
+
+            const Row &row = (*i).first;
+            const int top = y - annotation_height / 2;
+            y += annotation_height;
+
+            if (pt.y() < top || pt.y() >= top + annotation_height)
+                continue;
+
+            // An instant is drawn about one row height wide.
+            const double margin = std::max(HitMargin, annotation_height / 2.0);
+            const double from = std::max((pt.x() - margin + pixels_offset) * samples_per_pixel, 0.0);
+            const double to = std::max((pt.x() + margin + pixels_offset) * samples_per_pixel, 0.0);
+
+            std::vector<Annotation*> annotations;
+            _decoder_stack->get_annotation_subset(annotations, row,
+                                                  (uint64_t)from, (uint64_t)ceil(to));
+
+            // Take the closest annotation. Slivers too narrow to see (such
+            // as UART start bits when zoomed out) lose to a visible
+            // neighbour within reach; of several under the mouse, take the
+            // widest, which is the one drawn on top.
+            const Annotation *best = NULL;
+            double best_dist = 0;
+            double best_width = 0;
+
+            for (const Annotation *a : annotations) {
+                const double start = a->start_sample() / samples_per_pixel - pixels_offset;
+                const double end = a->end_sample() / samples_per_pixel - pixels_offset;
+                double dist = 0;
+                if (pt.x() < start)
+                    dist = start - pt.x();
+                else if (pt.x() > end)
+                    dist = pt.x() - end;
+
+                const double limit = (a->start_sample() == a->end_sample()) ? margin : HitMargin;
+                if (dist > limit)
+                    continue;
+
+                const double width = end - start;
+                if (a->start_sample() != a->end_sample() && width < MinVisibleWidth)
+                    dist += HitMargin + 1;
+
+                if (best == NULL || dist < best_dist ||
+                    (dist == best_dist && width >= best_width)) {
+                    best = a;
+                    best_dist = dist;
+                    best_width = width;
+                }
+            }
+
+            if (best == NULL || best->annotations().empty())
+                return false;
+
+            texts.clear();
+            for (const QString &s : best->annotations())
+                texts.push_back(s);
+            row_title = row.title();
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void DecodeTrace::paint_fore(QPainter &p, int left, int right, QColor fore, QColor back)
 {
 	using namespace pv::data::decode;
 
-    (void)p;
-    (void)left;
-	(void)right;
-    (void)fore;
-    (void)back;
+    // Row headings go on top of the decoded data (they used to be drawn
+    // under it, in paint_back, and were unreadable where data was).
+    p.save();
+    // --draw headings
+    const int row_height = _view->get_signalHeight();
+    for (size_t i = 0; i < _cur_row_headings.size(); i++)
+    {
+        const int y = i * row_height + get_y() - _totalHeight * 0.5;
+
+        p.setPen(QPen(Qt::NoPen));
+        p.setBrush(QApplication::palette().brush(QPalette::WindowText));
+
+        const QRect r(left + ArrowSize * 2, y,
+            right - left, row_height / 2);
+        const QString h(_cur_row_headings[i]);
+        const int f = Qt::AlignLeft | Qt::AlignVCenter |
+            Qt::TextDontClip;
+        const QPointF points[] = {
+            QPointF(left, r.center().y() - ArrowSize),
+            QPointF(left + ArrowSize, r.center().y()),
+            QPointF(left, r.center().y() + ArrowSize)
+        };
+        p.drawPolygon(points, countof(points));
+
+        // A see-through backing box keeps the row name readable over the
+        // decoded data, while the data still shows through a little.
+        const QRect text_rect = p.fontMetrics().boundingRect(r, f, h);
+        QColor box_colour(back);
+        box_colour.setAlpha(170);
+        p.save();
+        p.setBrush(box_colour);
+        p.drawRoundedRect(QRectF(text_rect).adjusted(-3, -1, 3, 1), 3, 3);
+        p.restore();
+
+        // Draw the text
+        p.setPen(fore);
+        p.drawText(r, f, h);
+    }
+    p.restore();
 }
  
 void DecodeTrace::draw_annotation(const pv::data::decode::Annotation &a,
@@ -413,12 +546,6 @@ void DecodeTrace::draw_annotation(const pv::data::decode::Annotation &a,
     const double end = min(a.end_sample() / samples_per_pixel -
         pixels_offset, (double)right);
 
-    const QColor fill_base = _colour.isValid() ? _colour :
-        get_row_base_colour(local_row);
-    QColor fill, outline;
-    generate_annotation_colours(fill_base, local_row, a, &fill, &outline);
-    const QColor &text_color = get_text_colour(fill);
-
     if (start > right + DrawPadding || end < left - DrawPadding){
 		return;
     }
@@ -429,22 +556,14 @@ void DecodeTrace::draw_annotation(const pv::data::decode::Annotation &a,
     
     last_x = end;
 
+    const QColor fill_base = _colour.isValid() ? _colour :
+        get_row_base_colour(local_row);
+    QColor fill, outline;
+    generate_annotation_colours(fill_base, local_row, a, &fill, &outline);
+    const QColor &text_color = get_text_colour(fill);
+
     if (_decoder_stack->get_mark_index() == (int64_t)(a.start_sample()+ a.end_sample())/2) {
-        p.setPen(View::Blue);
-        int xpos = (start+end)/2;
-        int ypos = get_y()+_totalHeight*0.5 + 1;
-        const QPoint triangle[] = {
-            QPoint(xpos, ypos),
-            QPoint(xpos-1, ypos + 1),
-            QPoint(xpos, ypos + 1),
-            QPoint(xpos+1, ypos + 1),
-            QPoint(xpos-2, ypos + 2),
-            QPoint(xpos-1, ypos + 2),
-            QPoint(xpos, ypos + 2),
-            QPoint(xpos+1, ypos + 2),
-            QPoint(xpos+2, ypos + 2),
-        };
-        p.drawPoints(triangle, 9);
+        draw_search_mark(p, (start+end)/2);
     }
 
 	if (a.start_sample() == a.end_sample()){
@@ -483,6 +602,64 @@ void DecodeTrace::draw_annotation(const pv::data::decode::Annotation &a,
             }
         }
     }
+}
+
+void DecodeTrace::draw_annotation_run(const pv::data::decode::Annotation &a,
+    const pv::data::decode::Annotation &last,
+    QPainter &p, int h, int left, int right,
+    double samples_per_pixel, double pixels_offset, int y,
+    int local_row, double min_annWidth)
+{
+    // One by one, ranges this narrow are drawn as a line at their start in
+    // the outline colour, and instants as a narrow rounded rectangle in the
+    // fill colour. Cover the same area.
+    const bool instant = a.start_sample() == a.end_sample();
+    const double pad = instant ? max(min(min_annWidth, (double)h) / 2, 0.5) : 0.5;
+    const double start = max(a.start_sample() / samples_per_pixel -
+        pixels_offset - pad, (double)left);
+    const double end = min(last.start_sample() / samples_per_pixel -
+        pixels_offset + pad, (double)right);
+
+    if (start > right + DrawPadding || end < left - DrawPadding)
+        return;
+
+    const QColor fill_base = _colour.isValid() ? _colour :
+        get_row_base_colour(local_row);
+    QColor fill, outline;
+    generate_annotation_colours(fill_base, local_row, a, &fill, &outline);
+
+    const double width = max(end - start, 1.0);
+
+    if (instant) {
+        p.fillRect(QRectF(start, y - h / 2, width, h), fill);
+    }
+    else {
+        // The lines' square caps reach half a pixel past both ends.
+        const double top = y + .5 - h / 2;
+        p.fillRect(QRectF(start, top - 0.5, width, 2 * (h / 2) + 1), outline);
+    }
+
+    const int64_t mark = _decoder_stack->get_mark_index();
+    if (mark >= (int64_t)a.start_sample() && mark <= (int64_t)last.end_sample())
+        draw_search_mark(p, mark / samples_per_pixel - pixels_offset);
+}
+
+void DecodeTrace::draw_search_mark(QPainter &p, int xpos)
+{
+    p.setPen(View::Blue);
+    int ypos = get_y()+_totalHeight*0.5 + 1;
+    const QPoint triangle[] = {
+        QPoint(xpos, ypos),
+        QPoint(xpos-1, ypos + 1),
+        QPoint(xpos, ypos + 1),
+        QPoint(xpos+1, ypos + 1),
+        QPoint(xpos-2, ypos + 2),
+        QPoint(xpos-1, ypos + 2),
+        QPoint(xpos, ypos + 2),
+        QPoint(xpos+1, ypos + 2),
+        QPoint(xpos+2, ypos + 2),
+    };
+    p.drawPoints(triangle, 9);
 }
 
 void DecodeTrace::draw_nodetail(QPainter &p,
@@ -618,17 +795,21 @@ void DecodeTrace::draw_range(const pv::data::decode::Annotation &a, QPainter &p,
     dsv_detail("Allowed width: %d", max_width);
     int flags = Qt::AlignCenter;
     if (best_annotation.isEmpty()) {
-        // no fitting annotation found, use the last one with maximum condensing
-        // also alpha blend the right end of the text to indicate truncation
-        QLinearGradient gradient(rect.right() - (rect.width() / 5), rect.top(),
-            rect.right(), rect.top());
-        gradient.setColorAt(0.0, text_color);
-        gradient.setColorAt(1.0, QColor(text_color.red(), text_color.green(), text_color.blue(), 0));
-        p.setPen(QPen(QBrush(gradient), 1));
-		best_annotation = annotations.back();
+        // Nothing fits, even condensed. Cutting the text off would show a
+        // different value ("6" for "6F"), so shorten the shortest form with
+        // an ellipsis instead ("6…", or only "…"). The full text is in the
+        // tooltip and the right-click menu.
         condensed_font.setStretch(MIN_STRETCH);
-        dsv_detail("[CLIP] Width after stretch: %d", p.boundingRect(QRect(), 0, best_annotation).width());
-        flags = Qt::AlignLeft | Qt::AlignVCenter;
+        const QFontMetrics condensed_fm(condensed_font);
+        const QString ellipsis(QChar(0x2026));
+        if (condensed_fm.boundingRect(ellipsis).width() > max_width) {
+            p.restore();
+            return;
+        }
+        best_annotation = condensed_fm.elidedText(annotations.back(), Qt::ElideRight, max_width);
+        if (best_annotation.isEmpty())
+            best_annotation = ellipsis;
+        dsv_detail("[CLIP] Elided to: %s", best_annotation.toUtf8().constData());
     }
 
     p.setFont(condensed_font);
@@ -721,30 +902,51 @@ int DecodeTrace::rows_size()
     return size == 0 ? 1 : size;
 }
 
+QString DecodeTrace::channel_index_text()
+{
+    std::vector<int> indexes(_index_list.begin(), _index_list.end());
+    std::sort(indexes.begin(), indexes.end());
+    indexes.erase(std::unique(indexes.begin(), indexes.end()), indexes.end());
+
+    // Runs of consecutive channels as "high-low", highest first.
+    QStringList parts;
+    size_t i = indexes.size();
+    while (i > 0) {
+        const int high = indexes[--i];
+        int low = high;
+        while (i > 0 && indexes[i - 1] == low - 1)
+            low = indexes[--i];
+        if (low == high)
+            parts.append(QString::number(high));
+        else
+            parts.append(QString::number(high) + "-" + QString::number(low));
+    }
+    return parts.join(",");
+}
+
 void DecodeTrace::paint_type_options(QPainter &p, int right, const QPoint pt, QColor fore)
 {
     (void)pt;
 
     int y = get_y();
     const QRectF group_index_rect = get_rect(CHNLREG, y, right);
-    QString index_string;
-    int last_index;
     p.setPen(QPen(fore, 1, Qt::DashLine));
     p.drawLine(group_index_rect.bottomLeft(), group_index_rect.bottomRight());
-    std::list<int>::iterator i = _index_list.begin();
-    last_index = (*i);
-    index_string = QString::number(last_index);
 
-    while (++i != _index_list.end()) {
-        if ((*i) == last_index + 1 && index_string.indexOf("-") < 3 && index_string.indexOf("-") > 0)
-            index_string.replace(QString::number(last_index), QString::number((*i)));
-        else if ((*i) == last_index + 1)
-            index_string = QString::number((*i)) + "-" + index_string;
-        else
-            index_string = QString::number((*i)) + "," + index_string;
-        last_index = (*i);
+    if (_index_list.empty())
+        return;
+
+    // The channels the decoder reads. When the ranges don't fit, the
+    // channel count takes their place rather than running into the name.
+    QString index_string = channel_index_text();
+    const int avail = (int)group_index_rect.width();
+    if (p.fontMetrics().horizontalAdvance(index_string) > avail) {
+        std::set<int> unique(_index_list.begin(), _index_list.end());
+        index_string = QString::number(unique.size()) + " ch";
+        if (p.fontMetrics().horizontalAdvance(index_string) > avail)
+            return;
     }
-    
+
     p.setPen(fore);
     p.drawText(group_index_rect, Qt::AlignRight | Qt::AlignVCenter, index_string);
 }
@@ -832,6 +1034,40 @@ bool DecodeTrace::commit_settings(QString &error)
         return false;
     }
     return true;
+}
+
+void DecodeTrace::crop_decode_region(uint64_t first, uint64_t count)
+{
+    if (count == 0)
+        return;
+
+    const uint64_t last = count - 1;
+
+    // The region was deleted: decode everything.
+    if (_decode_end < first || _decode_start > first + last) {
+        _decode_start = 0;
+        _decode_end = last;
+        _decode_cursor1 = 0;
+        _decode_cursor2 = 0;
+        return;
+    }
+
+    // A bound in the deleted part goes, with the cursor it came from.
+    if (_decode_start >= first) {
+        _decode_start -= first;
+    }
+    else {
+        _decode_start = 0;
+        _decode_cursor1 = 0;
+    }
+
+    if (_decode_end - first <= last) {
+        _decode_end -= first;
+    }
+    else {
+        _decode_end = last;
+        _decode_cursor2 = 0;
+    }
 }
 
 void DecodeTrace::frame_ended()

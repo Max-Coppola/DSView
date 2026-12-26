@@ -29,6 +29,7 @@
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QFontMetrics>
+#include <QMenu>
 #include <algorithm>
 
 #include "groupsignal.h"
@@ -36,6 +37,7 @@
 #include "header.h"
 #include "devmode.h"
 #include "ruler.h"
+#include "timebar.h"
 #include "signal.h"
 #include "dsosignal.h"
 #include "view.h"
@@ -51,7 +53,10 @@
 #include "../dsvdef.h"
 #include "../log.h"
 #include "../config/appconfig.h"
+#include "../ui/contrast.h"
 #include "../appcontrol.h"
+#include "../ui/langresource.h"
+#include "../ui/msgbox.h"
 
 
 using namespace std;
@@ -88,6 +93,11 @@ const QColor View::TransparentLightBlue = QColor(17, 133, 209, 200);
 const QColor View::TransparentLightRed = QColor(213, 15, 37, 200);
 const QColor View::TransparentLightYellow = QColor(255, 233, 115, 200);
 
+QColor View::TriggerColour()
+{
+    return ui::legible_on(Red, AppConfig::Instance().GetCanvasColor());
+}
+
 
 View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget *parent) :
     QScrollArea(parent),
@@ -100,7 +110,6 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     _y_offset(0),
     _preOffset(0),
 	_updating_scroll(false),
-    _snapping_v_scroll(false),
     _trig_hoff(0),
 	_show_cursors(false),
     _search_hit(false),
@@ -140,10 +149,11 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
 
     _active_viewport = NULL;
     _ruler = new Ruler(*this);
+    _timebar = new TimeBar(*this);
     _header = new Header(*this);
     _devmode = new DevMode(this, session);
 
-    setViewportMargins(headerWidth(), RulerHeight, 0, get_bottom_margin());
+    setViewportMargins(headerWidth(), get_top_margin(), 0, get_bottom_margin());
 
     // windows splitter
     _time_viewport = new Viewport(*this, TIME_VIEW);
@@ -200,6 +210,7 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     //tr
     _viewcenter->setObjectName("ViewArea_center");
     _ruler->setObjectName("ViewArea_ruler");
+    _timebar->setObjectName("ViewArea_timebar");
     _header->setObjectName("ViewArea_header");
 
     QColor fore(QWidget::palette().color(QWidget::foregroundRole()));
@@ -217,6 +228,12 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
 	connect(verticalScrollBar(), SIGNAL(valueChanged(int)), this, SLOT(v_scroll_value_changed(int)));
     connect(verticalScrollBar(), SIGNAL(sliderReleased()), this, SLOT(on_v_scroll_released()));
 
+    // Small wheel/touchpad steps arrive in bursts with no reliable end event
+    // (X11 and Windows report no scroll phases), so snap once they pause.
+    _v_snap_timer.setSingleShot(true);
+    _v_snap_timer.setInterval(VSnapIdleMs);
+    connect(&_v_snap_timer, &QTimer::timeout, this, [this]() { snap_v_scroll(); });
+
     connect(_time_viewport, SIGNAL(measure_updated()),this, SLOT(on_measure_updated()));
     connect(_time_viewport, SIGNAL(prgRate(int)), this, SIGNAL(prgRate(int)));
     connect(_fft_viewport, SIGNAL(measure_updated()), this, SLOT(on_measure_updated()));
@@ -225,6 +242,11 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
 
     connect(_header, SIGNAL(traces_moved()),this, SLOT(on_traces_moved()));
     connect(_header, SIGNAL(header_updated()),this, SLOT(header_updated()));
+
+    // The time bar marks the cursors.
+    connect(this, SIGNAL(cursor_update()), _timebar, SLOT(update()));
+    connect(this, SIGNAL(cursor_moving()), _timebar, SLOT(update()));
+    connect(this, SIGNAL(cursor_moved()), _timebar, SLOT(update()));
 
     ADD_UI(this);
 }
@@ -534,6 +556,7 @@ void View::show_trig_cursor(bool show)
     _show_trig_cursor = show;
     _ruler->update();
     viewport_update();
+    marker_cursors_changed();
 }
 
 void View::show_search_cursor(bool show)
@@ -541,6 +564,7 @@ void View::show_search_cursor(bool show)
     _show_search_cursor = show;
     _ruler->update();
     viewport_update();
+    marker_cursors_changed();
 }
 
 void View::status_clear()
@@ -612,6 +636,7 @@ void View::set_trig_cursor_posistion(uint64_t trig_pos)
 
     _ruler->update();
     viewport_update();
+    marker_cursors_changed();
 }
 
 void View::set_trig_pos(int percent)
@@ -643,6 +668,8 @@ void View::set_search_pos(uint64_t search_pos, bool hit)
         _ruler->update();
         viewport_update();
     }
+
+    marker_cursors_changed();
 }
 
 void View::normalize_layout()
@@ -753,8 +780,21 @@ void View::update_scroll()
 
 void View::on_v_scroll_released()
 {
-    if (_device_agent->have_instance() == false
-        || _device_agent->get_work_mode() != LOGIC)
+    snap_v_scroll();
+}
+
+bool View::v_snap_enabled()
+{
+    return _device_agent->have_instance()
+        && _device_agent->get_work_mode() == LOGIC
+        && AppConfig::Instance().appOptions.logicSnapVScroll;
+}
+
+void View::snap_v_scroll()
+{
+    _v_snap_timer.stop();
+
+    if (v_snap_enabled() == false)
         return;
 
     const int value = verticalScrollBar()->value();
@@ -762,6 +802,33 @@ void View::on_v_scroll_released()
 
     if (snapped != value)
         verticalScrollBar()->setValue(snapped);
+}
+
+void View::scroll_v_by_wheel(int delta)
+{
+    QScrollBar *bar = verticalScrollBar();
+    const int from = bar->value();
+    const int target = min(max(from - delta, bar->minimum()), bar->maximum());
+
+    if (v_snap_enabled() == false) {
+        bar->setValue(target);
+        return;
+    }
+
+    // A mouse wheel detent usually covers several channels; snapping each
+    // one keeps every channel on screen whole. Steps smaller than a channel
+    // (touchpads, high resolution wheels) would jump a whole channel each if
+    // snapped one by one, so they scroll freely and snap when they stop.
+    const int pitch = (int)_signalHeight + 2 * get_signal_margin();
+
+    if (qAbs(delta) >= pitch) {
+        _v_snap_timer.stop();
+        bar->setValue(snap_v_offset(target, from));
+    }
+    else {
+        bar->setValue(target);
+        _v_snap_timer.start();
+    }
 }
 
 void View::update_scale_offset()
@@ -811,6 +878,13 @@ void View::signals_changed(const Trace* eventTrace)
     std::vector<Trace*> decoder_traces;
 
     (void)eventTrace;
+
+    // The relayout below places every trace as if the time pane were not
+    // scrolled. Remember where it was scrolled to, so that it can be put back
+    // afterwards instead of jumping to the top on every resize.
+    const QScrollBar *vbar = verticalScrollBar();
+    const int old_v_scroll = vbar->value();
+    const int old_v_pitch = _spanY;
 
     get_traces(ALL_VIEW, traces);
 
@@ -919,32 +993,6 @@ void View::signals_changed(const Trace* eventTrace)
             // Apply the user-controlled vertical scaling so logic signals can
             // grow to use the full window height (see View::vzoom).
             _signalHeight = max((double)min_row_height, _signalHeight * _trace_height_factor);
-
-            // Round the row pitch so a whole number of rows tiles the pane
-            // exactly. Otherwise the pane height is an arbitrary multiple of
-            // the pitch and the unscrolled view ends on a trace that is cut
-            // off at the bottom edge. Fewer rows means taller ones, so walk
-            // down from the closest fit until they clear min_row_height - the
-            // nearest pitch is often a shrink the font minimum forbids. Below
-            // two rows the correction would be big enough to fight vzoom, so
-            // leave it alone there.
-            const double pane_height = get_time_pane_height() - actualMargin;
-            const double pitch = _signalHeight + 2 * actualMargin;
-
-            if (pane_height > 0 && pitch > 0)
-            {
-                for (int rows = (int)qRound(pane_height / pitch); rows >= 2; rows--)
-                {
-                    // Whole-pixel pitch: set_totalHeight() truncates to int,
-                    // so a fractional one would not tile exactly anyway.
-                    const double fitted = floor(pane_height / rows) - 2 * actualMargin;
-
-                    if (fitted >= min_row_height){
-                        _signalHeight = fitted;
-                        break;
-                    }
-                }
-            }
         }
         else if (_device_agent->get_work_mode() == DSO) {
             // Size the channels to the pane they actually live in. Using the
@@ -1031,10 +1079,38 @@ void View::signals_changed(const Trace* eventTrace)
         _session->update_dso_data_scale();
     }
 
+    // header_updated() sets the scroll range for the new layout. Scale the
+    // old position by the change in row pitch, so the same traces stay at
+    // the top after a vertical zoom or a pane resize that changed the row
+    // height. Adding, removing, enabling or disabling traces changes only
+    // the content height, and then the position stays. Qt clamps it to the
+    // new range.
     header_updated();
-    normalize_layout();
+    restore_v_scroll(old_v_scroll, old_v_pitch);
     update_scale_offset();
     data_updated();
+}
+
+void View::restore_v_scroll(int old_value, int old_pitch)
+{
+    QScrollBar *vbar = verticalScrollBar();
+    int value = 0;
+
+    if (old_value > 0 && vbar->maximum() > 0) {
+        value = old_value;
+        if (old_pitch > 0 && _spanY > 0 && _spanY != old_pitch)
+            value = qRound(old_value * (double)_spanY / old_pitch);
+
+        // Scaling can land partway into a channel. Put it back on a
+        // channel boundary, as a scroll would.
+        if (v_snap_enabled())
+            value = snap_v_offset(min(value, vbar->maximum()));
+    }
+
+    vbar->setValue(value);
+    // setValue() emits nothing if the value is unchanged, but the relayout
+    // has reset each trace to its unscrolled offset.
+    v_scroll_value_changed(vbar->value());
 }
 
 bool View::eventFilter(QObject *object, QEvent *event)
@@ -1109,7 +1185,7 @@ int View::headerWidth()
         }
     }
 
-    setViewportMargins(headerWidth, RulerHeight, 0, get_bottom_margin());
+    setViewportMargins(headerWidth, get_top_margin(), 0, get_bottom_margin());
 
     return headerWidth;
 }
@@ -1123,9 +1199,11 @@ void View::resizeEvent(QResizeEvent*)
     }
 
     reconstruct();
-    setViewportMargins(headerWidth(), RulerHeight, 0, get_bottom_margin());
+    setViewportMargins(headerWidth(), get_top_margin(), 0, get_bottom_margin());
     update_margins();
-    update_scroll();
+    // No update_scroll() here: it would clamp the scroll position against
+    // the new pane height with the old trace heights. signals_changed()
+    // updates the scroll bars after relaying out the traces.
     signals_changed(NULL);
 
     if (_device_agent->get_work_mode() == DSO){
@@ -1172,6 +1250,14 @@ void View::h_scroll_value_changed(int value)
     }
 }
 
+int View::get_time_pane_height()
+{
+    const int height = (_fft_viewport->isVisible()
+        ? _time_viewport->height() : get_view_height()) - get_status_overlap();
+
+    return max(height, 0);
+}
+
 int View::get_status_overlap()
 {
     // The status bar is not inside the scroll area's viewport, it floats over
@@ -1185,49 +1271,42 @@ int View::get_status_overlap()
     return max(_viewcenter->y() + _viewcenter->height() - _viewbottom->y(), 0);
 }
 
-int View::get_time_pane_height()
+int View::snap_v_offset(int value, int from)
 {
-    const int height = (_fft_viewport->isVisible()
-        ? _time_viewport->height() : get_view_height()) - get_status_overlap();
+    const int max_value = verticalScrollBar()->maximum();
 
-    return max(height, 0);
-}
-
-int View::snap_v_offset(int value)
-{
-    const int pane_height = get_time_pane_height();
-
-    if (pane_height <= 0)
-        return value;
+    if (max_value <= 0)
+        return 0;
 
     const int margin = get_signal_margin();
-    const int max_value = verticalScrollBar()->maximum();
 
     std::vector<Trace*> traces;
     get_traces(TIME_VIEW, traces);
 
-    // Scroll positions at which the pane's bottom edge coincides with the end
-    // of a trace band. 0 is always one of them: the row pitch is fitted to the
-    // pane (see signals_changed) so the unscrolled view ends on a boundary.
+    // Scroll positions at which the pane's top edge coincides with the start
+    // of a trace band, i.e. the trace's own top margin is the first thing
+    // shown. Aligning the bottom edge instead (as for a status bar painting
+    // over the pane) leaves the top edge partway into a band as soon as the
+    // bands differ in height, e.g. with decoder traces, and slices off the
+    // high level of the topmost trace. The end of the range stays a stop so
+    // the last trace can still be reached.
     std::vector<int> stops;
     stops.push_back(0);
+    stops.push_back(max_value);
 
     for (auto t : traces)
     {
         if (t->enabled() == false || t->get_totalHeight() == 0)
             continue;
 
-        const int band_bottom = t->get_v_offset_orig()
-                                + t->get_totalHeight() / 2 + margin;
+        const int band_top = t->get_v_offset_orig()
+                             - t->get_totalHeight() / 2 - margin;
 
-        stops.push_back(min(max(band_bottom - pane_height, 0), max_value));
+        if (band_top > 0 && band_top < max_value)
+            stops.push_back(band_top);
     }
 
     sort(stops.begin(), stops.end());
-    stops.erase(unique(stops.begin(), stops.end()), stops.end());
-
-    if (stops.size() < 2)
-        return min(max(value, 0), max_value);
 
     int best = stops.front();
 
@@ -1236,24 +1315,21 @@ int View::snap_v_offset(int value)
             best = stop;
     }
 
-    // Always make progress in the direction of travel, otherwise a wheel step
-    // shorter than half a row would snap straight back to where it started.
-    if (best == _y_offset && value != _y_offset)
-    {
-        if (value > _y_offset) {
-            for (auto stop : stops) {
-                if (stop > _y_offset) {
-                    best = stop;
-                    break;
-                }
+    // Never undo a step: if the nearest stop is not past the starting
+    // position, take the first one that is.
+    if (from >= 0 && value > from && best <= from) {
+        for (auto stop : stops) {
+            if (stop > from) {
+                best = stop;
+                break;
             }
         }
-        else {
-            for (auto it = stops.rbegin(); it != stops.rend(); ++it) {
-                if (*it < _y_offset) {
-                    best = *it;
-                    break;
-                }
+    }
+    else if (from >= 0 && value < from && best >= from) {
+        for (auto it = stops.rbegin(); it != stops.rend(); ++it) {
+            if (*it < from) {
+                best = *it;
+                break;
             }
         }
     }
@@ -1263,27 +1339,6 @@ int View::snap_v_offset(int value)
 
 void View::v_scroll_value_changed(int value)
 {
-    // Keep the bottom of the pane on a trace boundary so the lowest trace is
-    // never shown sliced. Only LOGIC stacks rows this way; DSO sizes its
-    // channels to the pane and ANALOG is left alone. While the slider is held
-    // the snap is deferred to on_v_scroll_released(): moving the slider on
-    // every valueChanged pulls it out from under the pointer, and the drag
-    // then chases it around.
-    if (_snapping_v_scroll == false
-        && verticalScrollBar()->isSliderDown() == false
-        && _device_agent->have_instance()
-        && _device_agent->get_work_mode() == LOGIC)
-    {
-        const int snapped = snap_v_offset(value);
-
-        if (snapped != value) {
-            _snapping_v_scroll = true;
-            verticalScrollBar()->setValue(snapped);
-            _snapping_v_scroll = false;
-            value = snapped;
-        }
-    }
-
     // Track vertical offset
     _y_offset = value;
 
@@ -1306,7 +1361,7 @@ void View::v_scroll_value_changed(int value)
 
 void View::data_updated()
 {
-    setViewportMargins(headerWidth(), RulerHeight, 0, get_bottom_margin());
+    setViewportMargins(headerWidth(), get_top_margin(), 0, get_bottom_margin());
     update_margins();
 
 	// Update the scroll bars
@@ -1323,13 +1378,38 @@ void View::data_updated()
     _ruler->update();
 }
 
+// Showing or hiding the time bar (mode switch, display options) changes the
+// top margin the next time headerWidth() sets the margins, at the end of
+// signals_changed(). The trace pane is resized then, and resizeEvent() lays
+// the rows out again for its new height. Setting the margins any earlier
+// would run that before new traces have a viewport (a DSO trace asserts).
+int View::get_top_margin()
+{
+    return RulerHeight + (timebar_shown() ? TimeBar::BarHeight : 0);
+}
+
+bool View::timebar_shown()
+{
+    return _timebar != nullptr
+        && AppConfig::Instance().appOptions.showTimeBar
+        && _device_agent != nullptr
+        && _device_agent->have_instance()
+        && _device_agent->get_work_mode() == LOGIC;
+}
+
 void View::update_margins()
 {
     int width = get_view_width();
 
     if (width > 0)
     {
-        _ruler->setGeometry(_viewcenter->x(), 0,  width, _viewcenter->y());
+        // The time bar, when shown, sits above the ruler; the corner on the
+        // left (DevMode) spans both.
+        const int bar = timebar_shown() ? TimeBar::BarHeight : 0;
+        _timebar->setVisible(bar > 0);
+        if (bar > 0)
+            _timebar->setGeometry(_viewcenter->x(), 0, width, bar);
+        _ruler->setGeometry(_viewcenter->x(), bar,  width, _viewcenter->y() - bar);
         _header->setGeometry(0, _viewcenter->y(), _viewcenter->x(), _viewcenter->height());
         _devmode->setGeometry(0, 0, _viewcenter->x(), _viewcenter->y());
     }
@@ -1467,6 +1547,32 @@ void View::set_cursor_middle(int index)
     set_scale_offset(_scale, (*i)->index() / (_session->cur_snap_samplerate() * _scale) - (width / 2));
 }
 
+void View::set_cursor_middle(Cursor *cursor)
+{
+    assert(cursor);
+
+    const uint64_t samplerate = _session->cur_snap_samplerate();
+    if (samplerate == 0)
+        return;
+
+    set_scale_offset(_scale, cursor->index() / (samplerate * _scale) - (get_view_width() / 2));
+}
+
+std::vector<MarkerCursor> View::marker_cursors()
+{
+    std::vector<MarkerCursor> markers;
+
+    if (!_device_agent->have_instance() || _device_agent->get_work_mode() != LOGIC)
+        return markers;
+
+    if (_show_search_cursor)
+        markers.push_back({_search_cursor, QChar('S')});
+    if (_show_trig_cursor)
+        markers.push_back({_trig_cursor, QChar('T')});
+
+    return markers;
+}
+
 void View::on_measure_updated()
 {
     _active_viewport = dynamic_cast<Viewport *>(sender());
@@ -1481,11 +1587,23 @@ QString View::get_measure(QString option)
     return Unknown_Str;
 }
 
-QString View::get_cm_time(int index, bool trigger_relative)
+bool View::time_from_trigger()
 {
-    uint64_t sampleIndex = get_cursor_samples(index, trigger_relative);
+    return !AppConfig::Instance().appOptions.rulerTimeFromStart
+        || _device_agent->get_work_mode() == DSO;
+}
+
+uint64_t View::time_origin()
+{
+    return time_from_trigger() ? _session->get_trigger_pos() : 0;
+}
+
+QString View::get_cm_time(int index, bool from_origin)
+{
+    int64_t sampleIndex = get_cursor_samples(index, from_origin);
     uint64_t sampleRate = _session->cur_snap_samplerate();
-    return _ruler->format_real_time(sampleIndex, sampleRate);
+    return _ruler->format_real_time(sampleIndex, sampleRate,
+                                    !from_origin || time_from_trigger());
 }
 
 QString View::get_cm_delta(int index1, int index2)
@@ -1508,7 +1626,7 @@ QString View::get_index_delta(uint64_t start, uint64_t end)
     return _ruler->format_real_time(delta_sample, _session->cur_snap_samplerate());
 }
 
-int64_t View::get_cursor_samples(int index, bool trigger_relative)
+int64_t View::get_cursor_samples(int index, bool from_origin)
 {
     auto &lst = get_cursorList();
     assert(index < (int)lst.size());
@@ -1519,8 +1637,8 @@ int64_t View::get_cursor_samples(int index, bool trigger_relative)
          i != lst.end(); i++) {
         if (index == curIndex) {
             ret = (*i)->index();
-            if(trigger_relative) {
-                ret -= session().get_trigger_pos();
+            if(from_origin) {
+                ret -= time_origin();
             }
         }
         curIndex++;
@@ -1634,6 +1752,23 @@ void View::scroll_to_logic_last_data_time()
     set_scale_offset(scale(), get_logic_lst_data_offset() + 10);
 }
 
+void View::scroll_to_trigger()
+{
+    if (!_device_agent->have_instance() || _device_agent->get_work_mode() != LOGIC)
+        return;
+    if (!_session->have_view_data())
+        return;
+
+    const uint64_t rate = _session->cur_snap_samplerate();
+    if (rate == 0)
+        return;
+
+    // The time ruler counts from this position, and the trigger flag is
+    // drawn here. set_scale_offset() clamps the offset to the capture.
+    const double time = _session->get_trigger_pos() * 1.0 / rate;
+    set_scale_offset(_scale, (int64_t)llround(time / _scale - get_view_width() / 2.0));
+}
+
 // -- calibration dialog
 void View::show_calibration()
 {
@@ -1731,6 +1866,8 @@ void View::show_region(uint64_t start, uint64_t end, bool keep)
 void View::viewport_update()
 {
     _viewcenter->update();
+    if (_timebar)
+        _timebar->update();
     for(QWidget *viewport : _viewport_list)
         viewport->update();
 }
@@ -1846,6 +1983,10 @@ void View::set_receive_len(uint64_t len)
 {
     if (_time_viewport)
         _time_viewport->set_receive_len(len);
+
+    // The received part of the capture grows on the time bar.
+    if (_timebar)
+        _timebar->update();
 
     if (_fft_viewport && _session->get_device()->get_work_mode() == DSO)
         _fft_viewport->set_receive_len(len);
@@ -1966,6 +2107,138 @@ Cursor* View::get_cursor_by_index(int index)
     return NULL;
 }
 
+// The samples [start, end) that stay when the data before (or after) cursor
+// c is deleted: the cursor's own sample stays.
+static void kept_range(Cursor *c, bool before, uint64_t &start, uint64_t &end)
+{
+    start = before ? c->index() : 0;
+    end = before ? UINT64_MAX : c->index() + 1;
+}
+
+bool View::can_delete_data(Cursor *c, bool before)
+{
+    if (c == NULL)
+        return false;
+
+    uint64_t start;
+    uint64_t end;
+    kept_range(c, before, start, end);
+    return _session->logic_crop_range(start, end);
+}
+
+void View::delete_data(Cursor *c, bool before)
+{
+    if (!can_delete_data(c, before))
+        return;
+
+    const QString question = QString(before
+        ? L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DELETE_DATA_BEFORE_CURSOR), "Delete the captured data before cursor %1?")
+        : L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DELETE_DATA_AFTER_CURSOR), "Delete the captured data after cursor %1?"))
+        .arg(c->order());
+    const QString info = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DELETE_DATA_INFO),
+        "This cannot be undone. Cursors in the deleted part are removed. "
+        "The trigger, the other cursors and the decoders move with the data that stays.");
+
+    if (!MsgBox::Confirm(question, info, NULL, this))
+        return;
+
+    // The confirmation ran an event loop: the cursor may be gone.
+    auto &cursors = get_cursorList();
+    if (std::find(cursors.begin(), cursors.end(), c) == cursors.end())
+        return;
+
+    uint64_t start;
+    uint64_t end;
+    kept_range(c, before, start, end);
+    const double samples_per_pixel = _session->cur_snap_samplerate() * _scale;
+
+    // Rounds start and end to what it keeps.
+    const data::LogicSnapshot::CropResult result = _session->crop_logic_data(start, end);
+
+    if (result == data::LogicSnapshot::CropNoMemory) {
+        MsgBox::Show(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_MALLOC_ERROR), "Malloc Error"),
+                     L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DELETE_DATA_NO_MEMORY),
+                         "Not enough memory to delete the data. Nothing was changed."),
+                     this);
+        return;
+    }
+    if (result != data::LogicSnapshot::CropDone)
+        return;
+
+    // Cursors in the deleted part go, the others move with the data.
+    for (auto it = cursors.begin(); it != cursors.end(); ) {
+        const uint64_t index = (*it)->index();
+        if (index < start || index >= end) {
+            delete *it;
+            it = cursors.erase(it);
+        }
+        else {
+            (*it)->set_index(index - start);
+            it++;
+        }
+    }
+    make_cursors_order();
+
+    // The trigger, if it stayed. Without one, the ruler counts from the
+    // first sample.
+    if (_session->trigd()) {
+        _trig_cursor->set_index(_session->get_trigger_pos());
+    }
+    else {
+        _trig_cursor->set_index(0);
+        _show_trig_cursor = false;
+    }
+
+    if (_search_pos >= start && _search_pos < end) {
+        _search_pos -= start;
+    }
+    else {
+        QColor fore(QWidget::palette().color(QWidget::foregroundRole()));
+        fore.setAlpha(View::BackAlpha);
+        _search_pos = 0;
+        _search_hit = false;
+        _search_cursor->set_colour(fore);
+    }
+    _search_cursor->set_index(_search_pos);
+
+    // The same samples stay on screen; data_updated() applies the new
+    // timeline, which also limits the zoom and the scroll position.
+    if (samples_per_pixel > 0)
+        _x_offset -= (int64_t)floor(start / samples_per_pixel);
+
+    _time_viewport->clear_measure();
+    data_updated();
+    set_all_update(true);
+    cursor_update();
+    cursor_moved();
+}
+
+void View::show_cursor_menu(Cursor *c, const QPoint &pos)
+{
+    if (c == NULL)
+        return;
+
+    QMenu menu(this);
+    QAction *before = menu.addAction(QString(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DELETE_DATA_BEFORE_CURSOR),
+                                                 "Delete data before cursor %1")).arg(c->order()));
+    QAction *after = menu.addAction(QString(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DELETE_DATA_AFTER_CURSOR),
+                                                "Delete data after cursor %1")).arg(c->order()));
+    before->setEnabled(can_delete_data(c, true));
+    after->setEnabled(can_delete_data(c, false));
+
+    QAction *chosen = menu.exec(pos);
+
+    // The menu ran an event loop: make sure the cursor is still there.
+    auto &cursors = get_cursorList();
+    if (chosen == NULL || std::find(cursors.begin(), cursors.end(), c) == cursors.end())
+        return;
+
+    if (chosen == before)
+        delete_data(c, true);
+    else if (chosen == after)
+        delete_data(c, false);
+}
+
 void View::UpdateLanguage()
 {
 
@@ -1973,7 +2246,16 @@ void View::UpdateLanguage()
 
 void View::UpdateTheme()
 {
-
+    // Away from a match, the search cursor is in the theme's foreground
+    // colour.
+    if (!_search_hit) {
+        QColor fore(QWidget::palette().color(QWidget::foregroundRole()));
+        fore.setAlpha(View::BackAlpha);
+        _search_cursor->set_colour(fore);
+        _ruler->update();
+        viewport_update();
+        marker_cursors_changed();
+    }
 }
 
 void View::UpdateFont()

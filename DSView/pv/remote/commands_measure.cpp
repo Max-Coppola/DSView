@@ -23,6 +23,8 @@
 #include "commands.h"
 #include "remotecontroller.h"
 
+#include <algorithm>
+#include <atomic>
 #include <limits>
 #include <math.h>
 #include <memory>
@@ -40,6 +42,10 @@
 #include "../view/dsoanalysis.h"
 #include "../dock/measuredock.h"
 #include "../dock/searchdock.h"
+#include "../data/logicsnapshot.h"
+#include "../search/searchengine.h"
+#include "../search/searchquery.h"
+#include "../search/snapshotsource.h"
 
 namespace pv {
 namespace remote {
@@ -363,24 +369,47 @@ void register_measure_commands(CommandRegistry &r)
     static const QStringList search_values = {"X", "LOW", "HIGH", "RISE", "FALL", "EDGE"};
     static const char *search_codes[] = {"X", "0", "1", "R", "F", "C"};
 
-    // The search dialog's value for one logic channel.
+    // One logic channel's value in what the search finds: its first
+    // pattern, the one a simple search has.
     r.add(":SEARch:CHANnel#", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(1, 1);
         suffix_logic_signal(ctx);
-        dock::SearchDock *dock = ctx.app().search_dock;
-        std::map<uint16_t, QString> pattern = dock->pattern();
-        // The dialog lists every logic channel; start from all X.
-        for (view::Signal *s : ctx.app().session->get_signals()){
-            if (s->signal_type() == SR_CHANNEL_LOGIC && pattern.find(s->get_index()) == pattern.end())
-                pattern[s->get_index()] = "X";
+        const int channel = (int)ctx.suffix();
+        const int value = ctx.choice(0, search_values);
+
+        search::Query query = ctx.app().search_dock->query();
+        if (query.find.empty())
+            query.find.push_back(search::Pattern());
+        search::Pattern &pattern = query.find[0];
+        pattern.erase(std::remove_if(pattern.begin(), pattern.end(), [channel](const search::Term &t){
+            return t.is_channel() && t.channel == channel;
+        }), pattern.end());
+
+        if (value != 0){
+            // Channels in order, after any buses.
+            auto at = std::find_if(pattern.begin(), pattern.end(), [channel](const search::Term &t){
+                return t.is_channel() && t.channel > channel;
+            });
+            search::Term term;
+            term.channel = channel;
+            term.value = search_codes[value];
+            pattern.insert(at, term);
         }
-        pattern[ctx.suffix()] = search_codes[ctx.choice(0, search_values)];
-        dock->set_pattern(pattern);
+        if (query.find.size() == 1 && pattern.empty())
+            query.find.clear();
+        ctx.app().search_dock->set_query(query);
     }, [](CommandContext &ctx){
         suffix_logic_signal(ctx);
-        std::map<uint16_t, QString> pattern = ctx.app().search_dock->pattern();
-        auto it = pattern.find(ctx.suffix());
-        QString code = it == pattern.end() ? "X" : it->second.toUpper();
+        const search::Query &query = ctx.app().search_dock->query();
+        QString code = "X";
+        if (!query.find.empty()){
+            for (const search::Term &t : query.find[0]){
+                if (t.is_channel() && t.channel == (int)ctx.suffix())
+                    code = t.value.trimmed().toUpper();
+            }
+        }
+        if (code == "CHANGES")
+            code = "C";
         for (int i = 0; i < search_values.size(); i++){
             if (code == search_codes[i])
                 ctx.reply(short_form(search_values[i]));
@@ -389,45 +418,107 @@ void register_measure_commands(CommandRegistry &r)
             ctx.reply("X");
     }, "X|LOW|HIGH|RISE|FALL|EDGE");
 
+    // The whole search as JSON, in the form the session file keeps it:
+    // states, alternatives, buses and conditions (doc/search.md).
+    r.add(":SEARch:QUERy", CMD_LOGIC, [](CommandContext &ctx){
+        ctx.require(1, 1);
+        QJsonParseError parse_error;
+        QJsonDocument doc = QJsonDocument::fromJson(ctx.string(0).toUtf8(), &parse_error);
+        if (!doc.isObject())
+            throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "not a JSON object: " + parse_error.errorString());
+
+        search::Query query;
+        if (!doc.object().isEmpty()){
+            QString error;
+            if (!search::from_json(doc.object(), query, error))
+                throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, error);
+
+            // Times are checked here, and against the sample rate when
+            // searching.
+            search::Program program;
+            search::Error check;
+            search::compile(query, ctx.app().search_dock->bus_resolver(), search::ChannelCheck(), 0, program, check);
+            if (check)
+                throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, search::error_message(check));
+        }
+        ctx.app().search_dock->set_query(query);
+    }, [](CommandContext &ctx){
+        QJsonDocument doc(search::to_json(ctx.app().search_dock->query()));
+        ctx.reply_string(QString::fromUtf8(doc.toJson(QJsonDocument::Compact)));
+    }, "\"<json>\"");
+
     r.add(":SEARch:CLEar", CMD_LOGIC, [](CommandContext &ctx){
         ctx.require(0, 0);
-        std::map<uint16_t, QString> pattern;
-        for (view::Signal *s : ctx.app().session->get_signals()){
-            if (s->signal_type() == SR_CHANNEL_LOGIC)
-                pattern[s->get_index()] = "X";
-        }
-        ctx.app().search_dock->set_pattern(pattern);
+        ctx.app().search_dock->set_query(search::Query());
     }, NULL);
 
-    // Next / previous match: the sample index, -1 when there is none. The
-    // view moves to it, as the dock's buttons do.
+    // Next / previous match from the search cursor: its first sample, -1
+    // when there is none. The view moves to it, as the search bar's
+    // buttons do.
     for (int k = 0; k < 2; k++)
     {
         bool next = k == 0;
         r.add(next ? ":SEARch:NEXT" : ":SEARch:PREVious", CMD_LOGIC | CMD_QUERY_STOPPED, NULL, [next](CommandContext &ctx){
             ctx.require(0, 0);
-            dock::SearchDock *dock = ctx.app().search_dock;
-            if (dock->is_busy())
-                throw ScpiException(SCPI_EXECUTION_ERROR, "a search is running");
+            AppHandles &app = ctx.app();
+            auto snapshot = dynamic_cast<data::LogicSnapshot*>(app.session->get_snapshot(SR_CHANNEL_LOGIC));
+            if (snapshot == NULL || snapshot->get_ring_sample_count() == 0)
+                throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, "no sample data");
+            const search::Query &query = app.search_dock->query();
+            if (query.find.empty())
+                throw ScpiException(SCPI_SETTINGS_CONFLICT, "nothing to search for; see :SEARch:CHANnel<n> or :SEARch:QUERy");
 
-            auto job = std::make_shared<dock::SearchDock::SearchJob>();
-            QString error;
-            if (!dock->prepare_search(next, *job, error)){
-                if (!error.isEmpty())
-                    throw ScpiException(SCPI_DATA_CORRUPT_OR_STALE, error);
-                ctx.reply_int(-1);
-                return;
+            auto source = std::make_shared<search::SnapshotSource>(snapshot);
+            auto program = std::make_shared<search::Program>();
+            search::Error error;
+            if (source->samplerate() <= 0)
+                error.code = search::ErrorCode::NoSamplerate;
+            else{
+                search::SnapshotSource *src = source.get();
+                search::compile(query, app.search_dock->bus_resolver(), [src](int ch){ return src->has_channel(ch); },
+                                src->samplerate(), *program, error);
             }
+            if (error)
+                throw ScpiException(SCPI_SETTINGS_CONFLICT, search::error_message(error));
 
-            RemoteController *ctl = ctx.controller();
+            // At a match, the one after it; otherwise the first at or
+            // after the cursor. Backwards, the last one before it.
+            const uint64_t pos = app.view->get_search_pos();
+            const uint64_t from = next ? pos + (app.view->get_search_hit() ? 1 : 0) : 0;
+            const uint64_t to = next ? UINT64_MAX : pos;
+            const uint64_t limit = next ? 1 : UINT64_MAX;
+
+            struct Outcome
+            {
+                search::RunResult   result;
+                bool                found = false;
+                uint64_t            start = 0;
+            };
+            auto out = std::make_shared<Outcome>();
             std::shared_ptr<DeferredReply> reply = ctx.defer();
-            auto found = std::make_shared<bool>(false);
+            view::View *view = app.view;
 
-            ctl->run_job([job, found](){
-                *found = dock::SearchDock::run_search(*job);
-            }, [dock, reply, job, found](){
-                dock->finish_search(*job, *found);
-                reply->complete(format_int(*found ? job->pos : -1).toUtf8());
+            ctx.controller()->run_job([program, source, out, from, to, limit](){
+                std::atomic<bool> cancel(false);
+                out->result = search::run(*program, *source, from, to, limit, cancel, NULL,
+                                          [out](const search::Match &m){
+                    out->found = true;
+                    out->start = m.start;
+                });
+            }, [reply, out, view](){
+                switch (out->result.status){
+                case search::RunStatus::DataChanged:
+                    reply->fail(SCPI_DATA_CORRUPT_OR_STALE, "the data changed during the search");
+                    return;
+                case search::RunStatus::TooMuchData:
+                    reply->fail(SCPI_EXECUTION_ERROR, "a window holds too many events; narrow the search");
+                    return;
+                default:
+                    break;
+                }
+                if (out->found)
+                    view->set_search_pos(out->start, true);
+                reply->complete(format_int(out->found ? (qint64)out->start : -1).toUtf8());
             });
         });
     }

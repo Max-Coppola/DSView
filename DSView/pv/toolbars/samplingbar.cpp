@@ -273,14 +273,16 @@ namespace pv
 
             if (ret == QDialog::Accepted)
             {
-                if (finish_device_options(true))
-                    return; // DSO auto calibration took over
+                if (!apply_device_options())
+                    return;
             }
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
         }
 
-        bool SamplingBar::finish_device_options(bool allow_zero_adj)
+        // Returns false when DSO zero calibration took over (which ends the
+        // options session itself).
+        bool SamplingBar::apply_device_options(bool allow_zero_adj)
         {
             if (_session->have_view_data() == false)
                 this->commit_settings();
@@ -299,7 +301,7 @@ namespace pv
                
                 if (zero){
                     zero_adj();
-                    return true;
+                    return false;
                 }
             }
 
@@ -321,10 +323,10 @@ namespace pv
             }
 
             this->reload();
-            return false;
+            return true;
         }
 
-        bool SamplingBar::apply_device_options(std::function<bool(QString &)> change, QString &error)
+        bool SamplingBar::change_device_options(std::function<bool(QString &)> change, QString &error)
         {
             if (_device_agent->have_instance() == false){
                 error = "no device";
@@ -335,7 +337,7 @@ namespace pv
 
             bool ok = change(error);
             if (ok)
-                finish_device_options(false);
+                apply_device_options(false);
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
             return ok;
@@ -565,15 +567,20 @@ namespace pv
 
             if (mode == LOGIC)
             {
-#if defined(__x86_64__) || defined(_M_X64)
-                sw_depth = LogicMaxSWDepth64;
-#elif defined(__i386) || defined(_M_IX86)
-                int ch_num = _session->get_ch_num(SR_CHANNEL_LOGIC);
-                if (ch_num <= 0)
-                    sw_depth = LogicMaxSWDepth32;
+                // By pointer size, not CPU: an x86-only test left arm64
+                // (Apple Silicon, Raspberry Pi) with an uninitialized depth.
+                if (sizeof(void *) >= 8)
+                {
+                    sw_depth = LogicMaxSWDepth64;
+                }
                 else
-                    sw_depth = LogicMaxSWDepth32 / ch_num;
-#endif
+                {
+                    int ch_num = _session->get_ch_num(SR_CHANNEL_LOGIC);
+                    if (ch_num <= 0)
+                        sw_depth = LogicMaxSWDepth32;
+                    else
+                        sw_depth = LogicMaxSWDepth32 / ch_num;
+                }
             }
             else
             {
@@ -1010,7 +1017,7 @@ namespace pv
                         _device_agent->set_config_bool(SR_CONF_ZERO, false);
                         update_view_status();
                     }
-                    return false;                    
+                    return false;
                 }
             }
 
@@ -1192,47 +1199,10 @@ namespace pv
             return true;
         }
 
-        std::vector<uint64_t> SamplingBar::sample_rate_values()
-        {
-            std::vector<uint64_t> list;
-            for (int i = 0; i < _sample_rate.count(); i++)
-                list.push_back(_sample_rate.itemData(i).value<uint64_t>());
-            return list;
-        }
-
-        uint64_t SamplingBar::selected_sample_rate()
-        {
-            return _sample_rate.itemData(_sample_rate.currentIndex()).value<uint64_t>();
-        }
-
         bool SamplingBar::sample_rate_selectable()
         {
             // isEnabledTo() leaves out a lock on the whole toolbar.
             return _sample_rate.isEnabledTo(this) && _sample_rate.count() > 0;
-        }
-
-        bool SamplingBar::select_sample_rate(uint64_t rate)
-        {
-            for (int i = 0; i < _sample_rate.count(); i++){
-                if (_sample_rate.itemData(i).value<uint64_t>() == rate){
-                    _sample_rate.setCurrentIndex(i);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        std::vector<double> SamplingBar::duration_values()
-        {
-            std::vector<double> list;
-            for (int i = 0; i < _sample_count.count(); i++)
-                list.push_back(_sample_count.itemData(i).value<double>());
-            return list;
-        }
-
-        double SamplingBar::selected_duration()
-        {
-            return _sample_count.itemData(_sample_count.currentIndex()).value<double>();
         }
 
         bool SamplingBar::duration_selectable()
@@ -1240,42 +1210,9 @@ namespace pv
             return _sample_count.isEnabledTo(this) && _sample_count.count() > 0;
         }
 
-        bool SamplingBar::select_duration(double duration)
-        {
-            for (int i = 0; i < _sample_count.count(); i++){
-                double v = _sample_count.itemData(i).value<double>();
-                if (fabs(v - duration) <= 1e-6 * max(1.0, fabs(v))){
-                    _sample_count.setCurrentIndex(i);
-                    return true;
-                }
-            }
-            return false;
-        }
-
         bool SamplingBar::selected_duration_uses_rle()
         {
             return _sample_count.currentText().contains(RLEString);
-        }
-
-        uint64_t SamplingBar::sample_count_for(double duration, uint64_t rate)
-        {
-            return ((uint64_t)ceil(duration / SR_SEC(1) * rate) + SAMPLES_ALIGN) & ~SAMPLES_ALIGN;
-        }
-
-        bool SamplingBar::select_device(ds_device_handle handle, QString *error)
-        {
-            _session->stop_capture();
-            _session->session_save();
-
-            if (!_session->set_device(handle)){
-                update_device_list();
-                if (error != NULL)
-                    *error = "the device could not be opened";
-                return false;
-            }
-
-            update_device_list();
-            return true;
         }
 
         void SamplingBar::update_device_list()
@@ -1518,6 +1455,133 @@ namespace pv
         void SamplingBar::set_sample_count_index(int index)
         {
             _sample_count.setCurrentIndex(index);
+        }
+
+        uint64_t SamplingBar::sample_count_for(double duration, uint64_t sample_rate)
+        {
+            return ((uint64_t)ceil(duration / SR_SEC(1) * sample_rate) + SAMPLES_ALIGN) &
+                   ~SAMPLES_ALIGN;
+        }
+
+        std::vector<uint64_t> SamplingBar::sample_rate_choices()
+        {
+            std::vector<uint64_t> list;
+
+            for (int i = 0; i < _sample_rate.count(); i++)
+                list.push_back(_sample_rate.itemData(i).value<uint64_t>());
+
+            return list;
+        }
+
+        std::vector<SamplingBar::DurationChoice> SamplingBar::duration_choices()
+        {
+            std::vector<DurationChoice> list;
+
+            for (int i = 0; i < _sample_count.count(); i++){
+                DurationChoice c;
+                c.duration = _sample_count.itemData(i).value<double>();
+                c.rle = _sample_count.itemText(i).contains(RLEString);
+                list.push_back(c);
+            }
+
+            return list;
+        }
+
+        uint64_t SamplingBar::selected_sample_rate()
+        {
+            return _sample_rate.itemData(_sample_rate.currentIndex()).value<uint64_t>();
+        }
+
+        double SamplingBar::selected_duration()
+        {
+            return _sample_count.itemData(_sample_count.currentIndex()).value<double>();
+        }
+
+        bool SamplingBar::select_sample_rate(uint64_t sample_rate)
+        {
+            for (int i = 0; i < _sample_rate.count(); i++)
+            {
+                if (_sample_rate.itemData(i).value<uint64_t>() == sample_rate)
+                {
+                    // Rebuilds the duration list, keeping the duration.
+                    _sample_rate.setCurrentIndex(i);
+                    if (!_session->is_working())
+                        commit_settings();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool SamplingBar::select_duration(double duration)
+        {
+            for (int i = 0; i < _sample_count.count(); i++)
+            {
+                // A DSO time per division may come from a calculation.
+                double v = _sample_count.itemData(i).value<double>();
+                if (fabs(v - duration) <= 1e-6 * max(1.0, fabs(v)))
+                {
+                    set_sample_count_index(i);
+                    if (!_session->is_working())
+                        commit_settings();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Like picking the device in the selector, but without offering to
+        // save unsaved data first.
+        bool SamplingBar::select_device(ds_device_handle handle)
+        {
+            _session->stop_capture();
+            _session->session_save();
+
+            if (_session->set_device(handle))
+                return true;
+
+            update_device_list();
+            return false;
+        }
+
+        // Like the start button, but never stops a running capture.
+        bool SamplingBar::start_capture(bool instant, QString &error)
+        {
+            if (_session->is_doing_action()){
+                error = "DSView is busy with another action.";
+                return false;
+            }
+
+            if (_session->is_working()){
+                error = "A capture is already running.";
+                return false;
+            }
+
+            if (_device_agent->have_instance() == false){
+                error = "No device is selected.";
+                return false;
+            }
+
+            // A control client waits for one capture to end; repeat and
+            // loop mode never end on their own.
+            if (!_session->is_single_mode())
+                _action_single->trigger();
+
+            commit_settings();
+
+            if (_device_agent->get_work_mode() == LOGIC && _view != NULL){
+                if (_session->is_realtime_refresh())
+                    _view->auto_set_max_scale();
+            }
+
+            _is_run_as_instant = instant;
+            bool ret = _session->start_capture(instant);
+            update_view_status();
+
+            if (!ret)
+                error = "The capture could not be started.";
+
+            return ret;
         }
 
     } // namespace toolbars

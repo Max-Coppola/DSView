@@ -24,6 +24,7 @@ PROFILE_KEYS = {
     "decoder": "see DECODER_KEYS",
     "trigger": "see TRIGGER_KEYS",
     "measure": ":MEASure:SLOT<n>",
+    "search": ":SEARch:QUERy",
 }
 
 CHANNEL_KEYS = {
@@ -227,6 +228,9 @@ def test_application_options(scpi):
             new = info[2] if float(old) != float(info[2]) else info[1]
         elif kind == "CHOICE":
             new = [c for c in info[1:] if c != old][0]
+        elif kind == "COLOR":
+            colors = ["#80123456", "#80654321"] if info[1:] == ["ALPHA"] else ["#123456", "#654321"]
+            new = [quote(c) for c in colors if quote(c) != old][0]
         else:
             new = quote("x")
         scpi.check(":SYSTem:OPTion %s,%s" % (quote(name), new))
@@ -240,6 +244,11 @@ def test_application_options(scpi):
 
     scpi.expect_error(':SYSTem:OPTion "noSuchOption",1', -224)
     scpi.expect_error(':SYSTem:OPTion "dsoPersistenceMs",10001', -222)
+    scpi.expect_error(':SYSTem:OPTion "toolbarIconSize",8', -222)
+    scpi.expect_error(':SYSTem:OPTion "logicHighColor","x"', -224)
+    # A colour without an alpha channel ignores one given.
+    scpi.check(':SYSTem:OPTion "logicHighColor","#80123456"')
+    assert scpi.query(':SYSTem:OPTion? "logicHighColor"') == '"#123456"'
     # The decoder font width minimum and maximum push each other, as in the
     # dialog, so one pass may not restore both.
     for _ in range(2):

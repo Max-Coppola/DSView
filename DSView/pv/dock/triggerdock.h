@@ -37,17 +37,22 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QScrollArea>
+#include <QTabWidget>
 #include <vector>
 #include "../ui/dscombobox.h"
 #include "../interface/icallbacks.h"
 #include "../ui/uimanager.h"
 #include "keywordlineedit.h"
+#include "../trigger/decoderbus.h"
 
 namespace pv {
 
 class SigSession;
 
 namespace dock {
+
+// The advanced and serial editors, one shown at a time (triggerdock.cpp).
+class PageStack;
 
 class TriggerDock : public QScrollArea, public IUiWindow
 {
@@ -59,6 +64,9 @@ private:
 public:
     TriggerDock(QWidget *parent, SigSession *session);
     ~TriggerDock();
+
+    // As wide as the stage and bus editors (see update_min_width()).
+    QSize sizeHint() const override;
 
     void update_view();
 
@@ -75,21 +83,54 @@ public:
     QJsonValue setting(const QString &key);
     void set_setting(const QString &key, const QJsonValue &value);
 
-    // set_session() with the prompts off (see set_prompts_enabled()).
-    void set_session_quietly(QJsonObject ses);
-    bool is_advanced();
-    int position_max();
+    // Control interface (pv/control). Patterns map a channel index to one of
+    // X 0 1 R F C; a missing channel means X.
+    struct ControlStage
+    {
+        trigger::ChannelPattern pattern[2];
+        bool    negate[2];
+        bool    or_logic;
+        bool    contiguous;
+        int     count;
 
-    inline int channel_count(){
-        return _cur_ch_num;
-    }
+        ControlStage();
+    };
 
-    // For the remote interface: with prompts off nothing modal is shown.
-    // The multi-channel trigger warning behaves as "Continue", and an
-    // advanced trigger the device can't do falls back to simple silently.
-    inline void set_prompts_enabled(bool enabled){
-        _prompts_enabled = enabled;
-    }
+    struct ControlSerial
+    {
+        trigger::ChannelPattern start;
+        trigger::ChannelPattern stop;
+        trigger::ChannelPattern clock;
+        int     channel;
+        int     bits;
+        QString value;  // 16 symbols of 0 1 X, bit 15 first
+    };
+
+    struct ControlTrigger
+    {
+        int     mode;   // SIMPLE_TRIGGER, ADV_TRIGGER or SERIAL_TRIGGER
+        int     position;
+        trigger::ChannelPattern simple;
+        QVector<ControlStage> stages;   // the active stages
+        ControlSerial serial;
+    };
+
+    ControlTrigger control_trigger() const;
+    // These expect values checked against the limits below. Set the mode
+    // last: changing the stage count enables the advanced widgets.
+    void set_control_position(int position);
+    void set_control_simple(const trigger::ChannelPattern &conditions);
+    void set_control_stages(const QVector<ControlStage> &stages);
+    void set_control_mode(int mode);
+    int  trigger_channel_count() const { return _cur_ch_num; }
+    int  max_position() const;
+    // Whether the advanced and serial triggers can be used; if not, why.
+    bool advanced_available(QString &reason) const;
+    // Enabled channels that can be part of a trigger.
+    QSet<int> trigger_channels() const;
+
+signals:
+    void trigger_changed();
 
 private:
     void retranslateUi();
@@ -97,6 +138,21 @@ private:
 
     void setup_adv_tab();
     void lineEdit_highlight(PopupLineEdit *dst);
+    void setup_bus_editor();
+    void set_bus_status(const QString &message, const QString &warning = QString());
+    void change_bus_pattern(bool clear);
+    trigger::ChannelPattern simple_pattern() const;
+    trigger::ChannelPattern bus_target_pattern() const;
+    QSet<int> available_bus_channels() const;
+    QSet<int> untriggerable_bus_channels() const;
+    QString bus_partial_warning(const trigger::BusMapping &mapping, const QSet<int> &untriggerable) const;
+    QString bus_value_error(trigger::BusValueError error) const;
+    void update_trigger_mode();
+    // A pattern from a low (channels 0-15) and an optional high (16-31) field.
+    trigger::ChannelPattern read_pattern(PopupLineEdit *low, PopupLineEdit *high) const;
+    void write_pattern(PopupLineEdit *low, PopupLineEdit *high, const trigger::ChannelPattern &pattern);
+    PopupLineEdit *ext32_field(const QVector<PopupLineEdit *> &list, int i) const;
+    void control_changed();
 
       /*
      * commit trigger setting
@@ -110,23 +166,97 @@ private:
     void UpdateTheme() override;
     void UpdateFont() override;
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private slots:
     void simple_trigger();
+    void clear_all_triggers();
     void adv_trigger();
+    void serial_trigger();
     void widget_enable(int index);
     void value_changed();
     void on_hex_checkbox_click(bool ck);
     void on_serial_value_changed(const QString &v);
     void on_serial_hex_changed();
+    void update_bus_editor();
+    void update_bus_status();
+    void apply_bus_value();
+    void clear_bus_value();
+    void on_simple_trigger_changed();
 
 private:
+    enum AdvPage { StagePage = 0, SerialPage = 1 };
+    // The bus group's grid row for the status line.
+    static const int BusStatusRow = 3;
+
+    // Whether the advanced and serial triggers can be used with the current
+    // device; if not, reason says why, in the UI language.
+    bool trigger_modes_available(QString &reason) const;
+    void update_mode_availability();
+    void enter_adv_mode(int page);
+    // "Triggers on: ..." for the simple trigger, with Clear all.
+    void update_summary();
+    // The X/0/1/R/F/C legend, one line per code, in the UI language.
+    QStringList legend_lines() const;
+    // A legend for a stage or the serial page: each code beside its meaning,
+    // levels in one column and edges in the other.
+    QWidget *make_legend(QWidget *parent);
+    void update_legends();
+    // Shows only the controls the chosen trigger type uses.
+    void update_mode_sections();
+    // Keeps the dock at least as wide as what it shows, so it never scrolls
+    // sideways (font size and language included), and sets the width it asks
+    // for: the stage editor's.
+    void update_min_width();
+    // Sizes that depend on the font: the bus group's title room and the
+    // value field's minimum width.
+    void update_bus_metrics();
+    // The lines kept for the bus status and the trigger summary, at the
+    // dock's width.
+    void update_text_reserves();
+    QString summary_sample() const;
+    // The bus editor, or the line that stands in for it without a Parallel
+    // decoder.
+    void update_bus_visibility();
+    // What screen readers announce for fields whose visible label doesn't
+    // say it all: stage, pattern and channel range.
+    void update_accessible_names();
+    // A tab for each active stage, and none at all for a single stage.
+    void update_stage_tabs();
+    void update_stage_tabs_style();
+    // Tab through the stage count, the bus editor and the stage editor in
+    // the order they appear.
+    void update_tab_order();
+
     SigSession *_session;
 
     int _cur_ch_num;
     QWidget *_widget;
 
+    // The trigger type: simple, advanced (stages) or serial. The advanced
+    // and serial editors are the two pages of _adv_pages, and these
+    // buttons pick the page, so the type is always the one chosen here.
     QRadioButton *_simple_radioButton;
     QRadioButton *_adv_radioButton;
+    QRadioButton *_serial_radioButton;
+    // Why the advanced and serial triggers can't be chosen, when they can't.
+    QLabel *_mode_note;
+    QWidget *_summary_row;
+    QLabel *_summary_label;
+    QPushButton *_clear_all_button;
+
+    QGroupBox *_bus_group;
+    DsComboBox *_bus_combo;
+    DsComboBox *_bus_pattern_combo;
+    QLineEdit *_bus_value;
+    QPushButton *_bus_apply;
+    QPushButton *_bus_clear;
+    QLabel *_bus_target;
+    QLabel *_bus_status;
+    QLabel *_bus_hint;
+    QVector<trigger::DecoderBus> _buses;
+    bool _applying_bus;
 
     QLabel *_position_label;
     PopupLineEdit *_position_spinBox;
@@ -138,6 +268,8 @@ private:
     QTabWidget *_stage_tabWidget;
 
     QVector <QGroupBox *> _stage_groupBox_list;
+    QVector <QLabel *> _pattern0_label_list;
+    QVector <QLabel *> _pattern1_label_list;
     QVector <QLabel *>    _mu_label_list;
     QVector <DsComboBox *> _logic_comboBox_list;
     QVector <PopupLineEdit *> _value0_lineEdit_list;
@@ -149,7 +281,8 @@ private:
     QVector <DsComboBox *> _inv1_comboBox_list;
     QVector <QCheckBox *> _contiguous_checkbox_list;
 
-    QTabWidget *_adv_tabWidget;
+    // The stage editor and the serial editor, as tall as the one shown.
+    PageStack *_adv_pages;
     QGroupBox *_serial_groupBox;
     QLabel *_serial_start_label;
     PopupLineEdit *_serial_start_lineEdit;
@@ -167,17 +300,26 @@ private:
     DsComboBox *_serial_bits_comboBox;
     QLabel *_serial_hex_label;
     PopupLineEdit *_serial_hex_lineEdit;
-    QLabel *_serial_hex_ck_label;
+    QCheckBox *_serial_hex_checkbox;
 
-    QLabel *_serial_note_label;
     QLabel *_data_bits_label;
     bool    _is_serial_val_setting;
-    bool    _prompts_enabled;
 
-    QVector <QLabel *>  _inv_exp_label_list;
     QVector <QLabel *>  _count_exp_label_list;
-    QVector <QLabel *>  _contiguous_label_list;
-    QVector <QLabel *>  _stage_note_label_list;
+    // Every legend's labels (stages and serial page), by line of
+    // legend_lines().
+    struct LegendEntry
+    {
+        QLabel *code;
+        QLabel *meaning;
+        int     line;
+    };
+    QVector <LegendEntry> _legend_entries;
+    // Pattern fields and bit rulers: all in the fixed-width font.
+    QVector <QWidget *> _fixed_font_widgets;
+    int _preferred_width;
+    // Never shown: measures texts for update_text_reserves().
+    QLabel *_measure_label;
 
 };
 

@@ -216,7 +216,8 @@ static QByteArray annotation_table(data::DecoderStack *stack, const TableRows &r
     buf.open(QIODevice::WriteOnly);
     QTextStream out(&buf);
     encoding::set_utf8(out);
-    data::decode::write_annotation_table(stack, rows.table, out, std::function<void(int)>(), NULL);
+    data::decode::write_annotation_table(stack, rows.table, ",", 0, std::numeric_limits<uint64_t>::max(),
+                                         out, std::function<void(int)>(), NULL);
     out.flush();
     return buf.data();
 }

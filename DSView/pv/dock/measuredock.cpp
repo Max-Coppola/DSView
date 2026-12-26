@@ -64,7 +64,16 @@ MeasureDock::MeasureDock(QWidget *parent, View &view, SigSession *session) :
 
     _mouse_groupBox = new QGroupBox(_widget);
     _fen_checkBox = new QCheckBox(_widget);
-    _fen_checkBox->setChecked(true);
+    // Remembered between sessions.
+    _fen_checkBox->setChecked(AppConfig::Instance().appOptions.floatingMeasure);
+    connect(_fen_checkBox, &QCheckBox::stateChanged, this, [](int state) {
+        AppConfig &app = AppConfig::Instance();
+        if (app.appOptions.floatingMeasure != (state != 0)) {
+            app.appOptions.floatingMeasure = (state != 0);
+            app.SaveApp();
+        }
+    });
+    _view.set_measure_en(_fen_checkBox->isChecked());
     _width_time_label = new QLabel(_widget);
     _width_samples_label = new QLabel(_widget);
     _period_time_label = new QLabel(_widget);
@@ -219,6 +228,11 @@ void MeasureDock::reStyle()
     {
         (*it).del_bt->setIcon(QIcon(iconPath+"/del.svg"));
     }
+
+    // The text colour follows the theme's background.
+    for (auto &row : _marker_row_list)
+        row.color = QColor();
+    update_marker_info();
 
     update_dist();
 }
@@ -556,7 +570,7 @@ void MeasureDock::popup_all_coursors()
 
     if (cursor_list.empty()) {
         QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_PLEASE_INSERT_CURSOR), 
-                                       "Please insert cursor before using cursor measure."));
+                                       "Please insert a cursor before using cursor measurement."));
         MsgBox::Show(strMsg);
         return;
     }
@@ -742,6 +756,8 @@ void MeasureDock::update_edge()
 
 void MeasureDock::update_cursor_info()
 { 
+    update_marker_info();
+
     auto &cursor_list = _view.get_cursorList();
     auto mode_rows = get_mode_rows();
 
@@ -762,6 +778,49 @@ void MeasureDock::update_cursor_info()
             mode_rows->_opt_row_list[i].info_label->setText(cur_pos);
         }
     }
+}
+
+bool MeasureDock::update_marker_info()
+{
+    bool changed = false;
+
+    for (auto &row : _marker_row_list)
+    {
+        // As the numbered cursors': from the trigger or the capture start.
+        const int64_t rel = (int64_t)row.cursor->index() - (int64_t)_view.time_origin();
+        const QString text = view::Ruler::format_real_time(rel, _session->cur_snap_samplerate(),
+                                                           _view.time_from_trigger())
+                             + "/" + QString::number(rel);
+        if (text != row.info_label->text()) {
+            row.info_label->setText(text);
+            changed = true;
+        }
+
+        // The search cursor turns blue on a match.
+        const QColor color = row.cursor->get_color();
+        if (color != row.color) {
+            set_marker_btn_color(row.goto_bt, color);
+            row.color = color;
+        }
+    }
+
+    return changed;
+}
+
+void MeasureDock::marker_cursors_changed()
+{
+    auto markers = _view.marker_cursors();
+    bool same = markers.size() == _marker_row_list.size();
+
+    for (size_t i = 0; same && i < markers.size(); i++)
+        same = markers[i].cursor == _marker_row_list[i].cursor;
+
+    // Also sent on every frame of a running scope: only rebuild or resize
+    // when something changed.
+    if (!same)
+        build_cursor_pannel();
+    else if (update_marker_info())
+        adjusLabelSize();
 }
 
 void MeasureDock::set_cursor_btn_color(QPushButton *btn)
@@ -883,6 +942,22 @@ bool MeasureDock::floating_measure()
     return _fen_checkBox->isChecked();
 }
 
+void MeasureDock::set_marker_btn_color(QPushButton *btn, QColor color)
+{
+    // The colour as on the ruler, with its alpha.
+    auto rgba = [](const QColor &c) {
+        return QString("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
+    };
+    const QColor bkColor = palette().color(QPalette::Window);
+    const QColor hoverColor = color.darker();
+
+    QString normal = "{background-color:" + rgba(color) +
+            "; color:" + view::Ruler::GetTextColorOn(color, bkColor).name() + "; border-width:0px;}";
+    QString hover = "{background-color:" + rgba(hoverColor) +
+            "; color:" + view::Ruler::GetTextColorOn(hoverColor, bkColor).name() + "; border-width:0px;}";
+    btn->setStyleSheet("QPushButton:hover" + hover + "QPushButton" + normal);
+}
+
 QComboBox* MeasureDock::create_probe_selector(QWidget *parent)
 {
     DsComboBox *selector = new DsComboBox(parent);
@@ -930,6 +1005,14 @@ void MeasureDock::goto_cursor()
     QPushButton *src = qobject_cast<QPushButton *>(sender());
     assert(src);
 
+    for (auto &row : _marker_row_list)
+    {
+        if (row.goto_bt == src){
+            _view.set_cursor_middle(row.cursor);
+            return;
+        }
+    }
+
     int index = 0;
     auto mode_rows = get_mode_rows();
 
@@ -964,6 +1047,13 @@ void MeasureDock::build_cursor_pannel()
     }
     mode_rows->_opt_row_list.clear();
 
+    for (auto &row : _marker_row_list)
+    {
+        row.goto_bt->deleteLater();
+        row.info_label->deleteLater();
+    }
+    _marker_row_list.clear();
+
     QFont font = this->font();
     font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
 
@@ -976,10 +1066,6 @@ void MeasureDock::build_cursor_pannel()
     QString iconPath = GetIconPath();
     auto &cursor_list = _view.get_cursorList();
 
-    if (cursor_list.size() == 0){
-        return;
-    }
-
     for(auto it = cursor_list.begin(); it != cursor_list.end(); it++) {
         XToolButton *del_btn = new XToolButton(_widget);
         del_btn->setIcon(QIcon(iconPath+"/del.svg"));
@@ -987,8 +1073,9 @@ void MeasureDock::build_cursor_pannel()
         QPushButton *cursor_pushButton = new QPushButton(QString::number(index), _widget);
         set_cursor_btn_color(cursor_pushButton);
 
-        QString cur_pos = _view.get_cm_time(cursor_dex) + "/" 
-                    + QString::number(_view.get_cursor_samples(cursor_dex));
+        // From the time origin, as update_cursor_info() shows it.
+        QString cur_pos = _view.get_cm_time(cursor_dex, true) + "/" 
+                    + QString::number(_view.get_cursor_samples(cursor_dex, true));
         QLabel *curpos_label = new QLabel(cur_pos, _widget); 
 
         _cursor_layout->addWidget(del_btn, 1+index, 0);
@@ -1007,6 +1094,25 @@ void MeasureDock::build_cursor_pannel()
         index++;
         cursor_dex++;
     }
+
+    // Then the search and trigger cursors, to jump to; they can't be deleted.
+    for (auto &m : _view.marker_cursors()) {
+        QPushButton *goto_btn = new QPushButton(QString(m.label), _widget);
+        QLabel *curpos_label = new QLabel(_widget);
+
+        _cursor_layout->addWidget(goto_btn, 1 + index, 1);
+        _cursor_layout->addWidget(curpos_label, 1 + index, 2);
+        curpos_label->setFont(font);
+        goto_btn->setFont(font);
+        goto_btn->setFixedWidth(bt_w);
+
+        connect(goto_btn, SIGNAL(clicked()), this, SLOT(goto_cursor()));
+
+        marker_opt_info inf = {goto_btn, curpos_label, m.cursor, QColor()};
+        _marker_row_list.push_back(inf);
+        index++;
+    }
+    update_marker_info();
 
     adjusLabelSize();
 }

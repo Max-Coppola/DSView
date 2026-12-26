@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Encoding=UTF-8
 Name=DSView
 Comment=GUI Program for DreamSourceLab USB-based Instruments
 TryExec=DSView
-Exec=DSView
+Exec=DSView %f
 Icon=dsview
 StartupWMClass=DSView
 Terminal=false
 Categories=Development;Electronics;Qt;
+MimeType=application/x-dsview-capture;

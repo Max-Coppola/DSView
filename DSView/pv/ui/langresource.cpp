@@ -99,6 +99,7 @@ bool LangResource::Load(int lang)
 
     _cur_lang = lang;
     _query_decoders.clear();
+    _reported_misses.clear();
     release_self(); 
      
     num = sizeof(lange_page_keys) / sizeof(lang_page_item);
@@ -219,7 +220,7 @@ const char* LangResource::get_lang_text(int page_id, const char *str_id, const c
     }
 
     if (_current_page == NULL){
-        if (_cur_lang != LAN_EN)
+        if (_cur_lang != LAN_EN && first_miss(page_id, ""))
             dsv_warn("Warning:Can't find language source page:%d", page_id);
         return default_str;
     }
@@ -246,11 +247,20 @@ const char* LangResource::get_lang_text(int page_id, const char *str_id, const c
         }
     }   
    
-    if(_cur_lang != LAN_EN){
+    if(_cur_lang != LAN_EN && first_miss(page_id, str_id)){
         dsv_warn("Warning:Can't get language text:%s", str_id);
     }
 
     return default_str;
+}
+
+// Texts are looked up again on every repaint and summary update, so a
+// missing one is logged only the first time per language. Called with
+// _mutex held.
+bool LangResource::first_miss(int page_id, const char *str_id)
+{
+    std::string key = std::to_string(page_id) + ":" + str_id;
+    return _reported_misses.insert(key).second;
 }
 
 bool LangResource::is_new_decoder(const char *decoder_id)
@@ -291,4 +301,51 @@ void LangResource::release_dynamic()
             p->_released = true;
         }
     }
+}
+
+QString StandardButtonTranslator::translate(const char *context, const char *source_text,
+                                            const char *disambiguation, int n) const
+{
+    (void)disambiguation;
+    (void)n;
+
+    // The texts come from QPlatformTheme, or from a platform theme's own
+    // version of them (QGnomeTheme's "&OK", ...).
+    if (context == NULL || source_text == NULL
+        || !QByteArray(context).endsWith("Theme"))
+        return QString();
+
+    struct Button {
+        const char *text;
+        const char *id;
+    };
+    static const Button buttons[] = {
+        {"OK",     S_ID(IDS_DLG_OK)},
+        {"Cancel", S_ID(IDS_DLG_CANCEL)},
+        {"Yes",    S_ID(IDS_DLG_YES)},
+        {"No",     S_ID(IDS_DLG_NO)},
+        {"Close",  S_ID(IDS_DLG_CLOSE)},
+        {"Save",   S_ID(IDS_DLG_SAVE)},
+        {"Reset",  S_ID(IDS_DLG_RESET)},
+        {"Abort",  S_ID(IDS_DLG_ABORT)},
+    };
+
+    // A leading & marks the shortcut letter, as in "&Yes".
+    QString text = QString::fromUtf8(source_text);
+    const bool shortcut = text.startsWith('&');
+    text.remove('&');
+
+    for (const Button &b : buttons) {
+        if (text == b.text) {
+            const QString t = QString::fromUtf8(
+                LangResource::Instance()->get_lang_text(STR_PAGE_DLG, b.id, b.text));
+            return shortcut ? "&" + t : t;
+        }
+    }
+    return QString();
+}
+
+bool StandardButtonTranslator::isEmpty() const
+{
+    return false;
 }

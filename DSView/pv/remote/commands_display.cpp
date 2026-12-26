@@ -26,6 +26,7 @@
 #include "remotecontroller.h"
 
 #include <QBuffer>
+#include <QColor>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFileInfo>
@@ -78,7 +79,6 @@ static QPixmap grab_window(AppHandles &app)
 enum OptionEffect
 {
     EFFECT_SAVE,        // saved; read where it is used
-    EFFECT_NONE,        // not saved, as in the GUI (reset at start)
     EFFECT_APP,         // options dialog: DSV_MSG_APP_OPTIONS_CHANGED
     EFFECT_FONT,        // options dialog: DSV_MSG_FONT_OPTIONS_CHANGED
     EFFECT_LOG,         // log options dialog
@@ -96,6 +96,8 @@ struct AppOption
     int             *i;
     float           *f;
     QString         *s;
+    QColor          *c;
+    bool            alpha;  // a colour with an alpha channel
     double          min;
     double          max;
     QStringList     spelled;    // a string with fixed values: their mnemonics
@@ -120,6 +122,8 @@ static std::vector<AppOption>& app_options()
         a.i = NULL;
         a.f = NULL;
         a.s = NULL;
+        a.c = NULL;
+        a.alpha = false;
         a.min = 0;
         a.max = 0;
         return a;
@@ -148,13 +152,18 @@ static std::vector<AppOption>& app_options()
         a.s = &v;
         list.push_back(a);
     };
+    auto add_color = [&](const char *name, QColor &v, bool alpha, OptionEffect effect){
+        AppOption a = make(name, effect);
+        a.c = &v;
+        a.alpha = alpha;
+        list.push_back(a);
+    };
 
     float font_min = 0;
     float font_max = 0;
     AppConfig::GetFontSizeRange(&font_min, &font_max);
 
     add_bool("quickScroll", o.quickScroll, EFFECT_APP);
-    add_bool("warnofMultiTrig", o.warnofMultiTrig, EFFECT_NONE);
     add_bool("originalData", o.originalData, EFFECT_SAVE);
     add_bool("ableSaveLog", o.ableSaveLog, EFFECT_LOG);
     add_bool("appendLogMode", o.appendLogMode, EFFECT_LOG);
@@ -174,6 +183,9 @@ static std::vector<AppOption>& app_options()
     units.spelled = QStringList{"TIME", "SAMPles"};
     units.values = QStringList{RULER_UNIT_TIME, RULER_UNIT_SAMPLES};
     list.push_back(units);
+    add_bool("rulerTimeFromStart", o.rulerTimeFromStart, EFFECT_APP);
+    // 0 is the style's default size.
+    add_int("toolbarIconSize", o.toolbarIconSize, 0, MaxToolbarIconSize, EFFECT_APP);
 
     add_bool("antialias", o.antialias, EFFECT_APP);
     add_int("minDecoderFontWidthPercent", o.minDecoderFontWidthPercent, 25, 250, EFFECT_APP);
@@ -182,6 +194,17 @@ static std::vector<AppOption>& app_options()
     add_bool("dontAskSaveOnExit", o.dontAskSaveOnExit, EFFECT_APP);
     add_float("logicSignalLineWidth", o.logicSignalLineWidth, 1.0, 4.0, EFFECT_APP);
     add_bool("logicChannelDivider", o.logicChannelDivider, EFFECT_APP);
+    add_bool("logicSnapVScroll", o.logicSnapVScroll, EFFECT_APP);
+    add_bool("showTimeBar", o.showTimeBar, EFFECT_APP);
+    add_bool("colorLogicHigh", o.colorLogicHigh, EFFECT_APP);
+    add_color("logicHighColor", o.logicHighColor, false, EFFECT_APP);
+    add_bool("colorLogicLow", o.colorLogicLow, EFFECT_APP);
+    add_color("logicLowColor", o.logicLowColor, false, EFFECT_APP);
+    add_bool("fillLogicHigh", o.fillLogicHigh, EFFECT_APP);
+    add_color("logicFillColor", o.logicFillColor, true, EFFECT_APP);
+    add_bool("showSamplePoints", o.showSamplePoints, EFFECT_APP);
+    add_bool("cursorDeltaBand", o.cursorDeltaBand, EFFECT_APP);
+    add_bool("cursorBandShade", o.cursorBandShade, EFFECT_APP);
     add_bool("dsoSplitChannels", o.dsoSplitChannels, EFFECT_SPLIT);
     add_float("dsoSignalLineWidth", o.dsoSignalLineWidth, 1.0, 4.0, EFFECT_APP);
     add_int("dsoPersistenceMs", o.dsoPersistenceMs, 0, 10000, EFFECT_APP);
@@ -217,6 +240,8 @@ static void reply_option(CommandContext &ctx, const AppOption &a)
         ctx.reply_int(*a.i);
     else if (a.f != NULL)
         ctx.reply_number(*a.f);
+    else if (a.c != NULL)
+        ctx.reply_string(a.c->name(a.alpha ? QColor::HexArgb : QColor::HexRgb));
     else if (!a.values.isEmpty()){
         int k = a.values.indexOf(*a.s);
         ctx.reply_choice(a.spelled[k < 0 ? 0 : k]);
@@ -232,9 +257,6 @@ static void apply_option_effect(AppHandles &app, const AppOption &a)
 
     switch (a.effect)
     {
-    case EFFECT_NONE:
-        break;
-
     case EFFECT_SAVE:
         cfg.SaveApp();
         break;
@@ -292,6 +314,9 @@ static void set_option(CommandContext &ctx, AppOption &a)
     }
     else if (a.i != NULL){
         int v = (int)ctx.integer(1, (qint64)a.min, (qint64)a.max);
+        if (a.i == &o.toolbarIconSize && v != 0 && v < MinToolbarIconSize)
+            throw ScpiException(SCPI_DATA_OUT_OF_RANGE, QString("0 or %1 to %2")
+                                .arg(MinToolbarIconSize).arg(MaxToolbarIconSize));
         if (v == *a.i)
             return;
         *a.i = v;
@@ -307,6 +332,16 @@ static void set_option(CommandContext &ctx, AppOption &a)
         if (v == *a.f)
             return;
         *a.f = v;
+    }
+    else if (a.c != NULL){
+        QColor v(ctx.string(1).trimmed());
+        if (!v.isValid())
+            throw ScpiException(SCPI_ILLEGAL_PARAMETER_VALUE, "not a colour: \"" + ctx.string(1) + "\"");
+        if (!a.alpha)
+            v.setAlpha(255);
+        if (v == *a.c)
+            return;
+        *a.c = v;
     }
     else if (!a.values.isEmpty()){
         QString v = a.values[ctx.choice(1, a.spelled)];
@@ -324,8 +359,8 @@ static void set_option(CommandContext &ctx, AppOption &a)
     apply_option_effect(app, a);
 }
 
-// "BOOL", "INT,<min>,<max>", "FLOAT,<min>,<max>", "CHOICE,<a>,<b>,..." or
-// "STRING".
+// "BOOL", "INT,<min>,<max>", "FLOAT,<min>,<max>", "CHOICE,<a>,<b>,...",
+// "COLOR", "COLOR,ALPHA" or "STRING".
 static QString option_info(const AppOption &a)
 {
     if (a.b != NULL)
@@ -334,6 +369,8 @@ static QString option_info(const AppOption &a)
         return "INT," + format_int((qint64)a.min) + "," + format_int((qint64)a.max);
     if (a.f != NULL)
         return "FLOAT," + format_number(a.min) + "," + format_number(a.max);
+    if (a.c != NULL)
+        return a.alpha ? "COLOR,ALPHA" : "COLOR";
     if (!a.values.isEmpty()){
         QStringList list;
         for (const QString &c : a.spelled)

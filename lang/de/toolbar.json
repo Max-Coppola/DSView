@@ -164,18 +164,6 @@
         "text": "&Sprache"
     },
     {
-        "id": "IDS_TOOLBAR_HELP_LANG_EN",
-        "text": "&Englisch"
-    },
-    {
-        "id": "IDS_TOOLBAR_HELP_LANG_CN",
-        "text": "Chinesisch(&C)"
-    },
-    {
-        "id": "IDS_TOOLBAR_HELP_LANG_DE",
-        "text": "&Deutsch"
-    },
-    {
         "id": "IDS_TOOLBAR_HELP_ABOUT",
         "text": "&Über..."
     },
@@ -194,5 +182,29 @@
     {
         "id": "IDS_TOOLBAR_HELP_LOG",
         "text": "&Protokolloptionen"
+    },
+    {
+        "id": "IDS_TOOLBAR_DSO_SPLIT",
+        "text": "Teilen"
+    },
+    {
+        "id": "IDS_TOOLBAR_GO_TRIG",
+        "text": "Trigger-Pos."
+    },
+    {
+        "id": "IDS_TOOLBAR_GO_TRIG_TIP",
+        "text": "Ansicht auf die Triggerposition zentrieren, der Zoom bleibt"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_CHMEASURE",
+        "text": "Kanal-Kanal-Messung"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_HISTOGRAM",
+        "text": "Histogramm"
+    },
+    {
+        "id": "IDS_TOOLBAR_FUNCTION_REFERENCE",
+        "text": "Referenz"
     }
 ]

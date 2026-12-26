@@ -34,6 +34,7 @@
 #include <QDateTime>
 #include <QSplitter>
 #include <QVBoxLayout>
+#include <QTimer>
 
  
 #include "../toolbars/samplingbar.h"
@@ -68,9 +69,18 @@ namespace view {
 class Header;
 class DevMode;
 class Ruler;
+class TimeBar;
 class Trace;
 class Viewport;
 class LissajousFigure;
+
+// A cursor with a letter instead of a number: the search cursor (S) or the
+// trigger cursor (T).
+struct MarkerCursor
+{
+    Cursor  *cursor;
+    QChar   label;
+};
 
 //created by MainWindow
 class View : public QScrollArea, public IUiWindow
@@ -108,10 +118,15 @@ public:
 
     static const int StatusHeight = 20;
     static const int DsoStatusHeight = 55;
+    // Pause after the last small scroll step before snapping to a channel.
+    static const int VSnapIdleMs = 200;
 
     static const int ForeAlpha = 255;
     static const int BackAlpha = 100;
     static const QColor Red;
+    // Red as drawn on the canvas for the trigger: lighter where the canvas
+    // is too dark for View::Red to stand out.
+    static QColor TriggerColour();
     static const QColor Orange;
     static const QColor Blue;
     static const QColor Green;
@@ -124,6 +139,16 @@ public:
     explicit View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget *parent = 0);
 
     ~View();
+
+    // Scroll the time pane vertically by a wheel or touchpad delta. With
+    // channel snapping on (logic mode), a step of at least a channel's height
+    // lands on the next channel in its direction right away; smaller steps
+    // scroll freely and snap once the scrolling has stopped.
+    void scroll_v_by_wheel(int delta);
+    // Snap the vertical scroll position to the nearest channel now, e.g. when
+    // a scroll bar or middle-button drag ends. Does nothing unless channel
+    // snapping applies.
+    void snap_v_scroll();
 
 	inline SigSession& session(){
         return *_session;
@@ -211,6 +236,14 @@ public:
     void set_scale_offset(double scale, int64_t offset);
     void set_preScale_preOffset();
 
+    /**
+     * The scale before the last set_scale_offset() or zoom(), the one
+     * set_preScale_preOffset() returns to.
+     */
+    inline double get_prescale(){
+        return _preScale;
+    }
+
     void get_traces(int type, std::vector<Trace*> &traces);
 
 	/**
@@ -264,6 +297,12 @@ public:
         return _ruler;
     }
 
+    /**
+     * Whether the time bar (the whole capture, above the ruler) is shown:
+     * logic mode, with the "Time bar" display option on.
+     */
+    bool timebar_shown();
+
 	/**
 	 * Shows or hides the cursors.
 	 */
@@ -293,11 +332,40 @@ public:
     void clear_cursors();
     void set_cursor_middle(int index);
 
+    // Scrolls cursor to the middle of the view, keeping the zoom.
+    void set_cursor_middle(Cursor *cursor);
+
+    /**
+     * Logic mode: the search and trigger cursors that are shown, in that
+     * order. The ruler's right-click selection and the measure dock offer
+     * them after the numbered cursors, to jump to.
+     */
+    std::vector<MarkerCursor> marker_cursors();
+
     inline Cursor* get_trig_cursor(){
         return _trig_cursor;
     }
 
     Cursor* get_cursor_by_index(int index);
+
+    /**
+     * Logic mode: whether the captured data before (or after) cursor c can
+     * be deleted now: the capture is over and there is data on that side.
+     */
+    bool can_delete_data(Cursor *c, bool before);
+
+    /**
+     * Deletes the captured data before or after cursor c, once confirmed.
+     * Cursors in the deleted part go; the other cursors, the trigger, the
+     * decoders and the view move with the data that stays.
+     */
+    void delete_data(Cursor *c, bool before);
+
+    /**
+     * The right-click menu of cursor c (its ruler label or its line),
+     * opened at global position pos.
+     */
+    void show_cursor_menu(Cursor *c, const QPoint &pos);
 
     inline Cursor* get_search_cursor(){
         return _search_cursor;
@@ -314,6 +382,8 @@ public:
     }
 
     void scroll_to_logic_last_data_time();
+    // Centre the view on the trigger position, keeping the zoom (LOGIC only).
+    void scroll_to_trigger();
 
     /*
      * horizental cursors
@@ -333,8 +403,18 @@ public:
     void set_update(Viewport *viewport, bool need_update);
     void set_all_update(bool need_update);
 
-    int64_t get_cursor_samples(int index, bool trigger_relative = false);
-    QString get_cm_time(int index, bool trigger_relative = false);
+    /**
+     * Where the ruler, the cursors' times and the search list count from:
+     * the trigger, or with the "Count time from: Capture start" option the
+     * first sample. DSO mode always counts from the trigger.
+     */
+    uint64_t time_origin();
+    // Whether they count from the trigger, and so show a sign.
+    bool time_from_trigger();
+
+    // from_origin: counted from time_origin().
+    int64_t get_cursor_samples(int index, bool from_origin = false);
+    QString get_cm_time(int index, bool from_origin = false);
     QString get_cm_delta(int index1, int index2);
     QString get_index_delta(uint64_t start, uint64_t end);
 
@@ -410,6 +490,9 @@ signals:
     void xcursor_update();
     void cursor_moving();
     void cursor_moved();
+    // The search or trigger cursor was shown, hidden or moved. Also sent
+    // from the collect thread (frame_began).
+    void marker_cursors_changed();
     void measure_updated();
     void prgRate(int progress);
     void resize();
@@ -423,11 +506,17 @@ private:
     // of the status bar. LOGIC only - in DSO get_view_height() already
     // reports the (overlap-free) grid height, so this would subtract twice.
     int get_time_pane_height();
-    // Nearest vertical scroll position at which the bottom edge of the time
-    // pane lines up with the end of a trace band, so nothing overlapping the
-    // bottom of the pane can slice the lowest trace in half.
-    int snap_v_offset(int value);
+    // Nearest vertical scroll position at which the top edge of the time
+    // pane lines up with the start of a trace band, so the topmost trace is
+    // never shown sliced. The end of the scroll range is always a stop.
+    // With from >= 0, the result never falls back to or behind from, so a
+    // step always reaches the next stop in its direction.
+    int snap_v_offset(int value, int from = -1);
+    bool v_snap_enabled();
+    void restore_v_scroll(int old_value, int old_pitch);
     void update_margins();
+    // Height above the trace area: the ruler, and the time bar when shown.
+    int get_top_margin();
     // Re-reserves bottom/right space in _statusLayout for the real
     // scrollbars, using their current (not construction-time) geometry -
     // the ViewStatus (_viewbottom) widget can grow taller (DSO's 2-row
@@ -532,6 +621,8 @@ private:
     std::list<QWidget *>    _viewport_list;
     std::map<int, int>      _trace_view_map;
 	Ruler                   *_ruler;
+    // Zero-initialised, as get_top_margin() checks it.
+    TimeBar                 *_timebar = nullptr;
 	Header                  *_header;
     DevMode                 *_devmode;
     
@@ -546,7 +637,7 @@ private:
     int64_t     _x_offset;
     int64_t     _y_offset;
     int64_t     _preOffset;
-    int         _spanY;
+    int         _spanY = 0;
     int         _signalHeight;
     double      _trace_height_factor;
 
@@ -555,7 +646,8 @@ private:
     WheelAccumulator _dso_zoom_accum{1.0};
     bool        _dso_split_channels;
     bool        _updating_scroll;
-    bool        _snapping_v_scroll;
+    // Snaps the vertical scroll position once small scroll steps stop.
+    QTimer      _v_snap_timer;
 
     // trigger position fix
     double      _trig_hoff;

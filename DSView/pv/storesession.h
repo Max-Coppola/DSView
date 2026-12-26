@@ -97,14 +97,12 @@ public:
         return _is_busy;
     }
 
-    // Used by callers that write without a file dialog (the remote interface).
-    inline void SetFileName(const QString &name){
-        _file_name = name;
-    }
-
-    // An sr_output module id: "csv", "vcd", "gnuplot" or "srzip".
-    inline void SetExportFormat(const QString &suffix){
-        _suffix = suffix;
+    // The control and remote interfaces: export or save without the file
+    // dialog. format is an output module id from sr_output_list() (csv, vcd,
+    // gnuplot); a save uses only the file name.
+    inline void SetExportTarget(const QString &file_name, const QString &format){
+        _file_name = file_name;
+        _suffix = format;
     }
 
     // Exports into dev instead of a file, stopping with an error once more
@@ -117,6 +115,10 @@ public:
 
     inline bool IsTooLarge(){
         return _too_large;
+    }
+
+    inline bool has_error(){
+        return _has_error;
     }
 
 private:

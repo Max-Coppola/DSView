@@ -22,10 +22,9 @@
  */
 
 #include <libsigrokdecode.h>
+#include <algorithm>
 
 #include "sigsession.h"
-
-#include <algorithm>
 #include "mainwindow.h"
 
 #include "data/analogsnapshot.h"
@@ -94,6 +93,7 @@ namespace pv
         _is_instant = false;
         _is_working = false;
         _is_saving = false;
+        _is_adv_trigger = false;
         _device_status = ST_INIT;
         _noData_cnt = 0;
         _data_lock = false;
@@ -124,6 +124,7 @@ namespace pv
         _lissajous_trace = NULL;
         _math_trace = NULL;
         _is_decoding = false;
+        _decode_current = NULL;
         _bClose = false;
         _callback = NULL;
         _work_time_id = 0;
@@ -278,7 +279,7 @@ namespace pv
             }
             case SR_ERR_FIRMWARE_NOT_EXIST:{
                 QString strMsg = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_FIRMWARE_NOT_EXIST), 
-                    "Firmware not exist!");
+                    "Error: Firmware file does not exist!");
                 _callback->delay_prop_msg(strMsg);
                 ret = false;
                 break;
@@ -408,6 +409,76 @@ namespace pv
     double SigSession::get_logic_data_view_time()
     {
         return _view_data->get_logic()->get_ring_sample_count() * 1.0 / cur_snap_samplerate();
+    }
+
+    bool SigSession::logic_crop_range(uint64_t &start, uint64_t &end)
+    {
+        if (_device_agent.have_instance() == false
+            || _device_agent.get_work_mode() != LOGIC
+            || is_working() || _is_saving || !have_view_data())
+            return false;
+
+        const uint64_t count = _view_data->get_logic()->get_ring_sample_count();
+
+        start -= start % 64;
+        end = std::min(end, count);
+        if (end % 64 != 0)
+            end = std::min(end + 64 - end % 64, count);
+
+        // The snapshot copies whole words. Data that ends inside a word
+        // (captures end on one) could not keep its end, so it isn't cropped.
+        return start < end && !(start == 0 && end == count) && end % 64 == 0;
+    }
+
+    data::LogicSnapshot::CropResult SigSession::crop_logic_data(uint64_t &start, uint64_t &end)
+    {
+        if (!logic_crop_range(start, end))
+            return data::LogicSnapshot::CropInvalid;
+
+        // The decoders read the data that is about to be replaced.
+        clear_all_decode_task2();
+
+        const data::LogicSnapshot::CropResult result = _view_data->get_logic()->crop(start, end);
+        const bool cropped = result == data::LogicSnapshot::CropDone;
+
+        if (cropped)
+        {
+            const uint64_t kept = end - start;
+
+            // The timeline is the data kept.
+            _view_data->_cur_samplelimits = kept;
+            _capture_data->_cur_samplelimits = kept;
+
+            uint64_t &trig = _view_data->_trig_pos;
+            if (_trigger_flag && trig >= start && trig < end) {
+                trig -= start;
+            }
+            else {
+                // The trigger was deleted: the data has none now.
+                trig = 0;
+                _trigger_flag = false;
+            }
+        }
+
+        // Decode again, over what is there now.
+        clear_decode_result();
+
+        for (auto de : _decode_traces)
+        {
+            if (cropped)
+                de->crop_decode_region(start, end - start);
+
+            de->decoder()->set_capture_end_flag(true);
+            de->frame_ended();
+            add_decode_task(de);
+        }
+
+        // The search results and measurements are cleared.
+        if (cropped)
+            _callback->trigger_message(DSV_MSG_DATA_POOL_CHANGED);
+
+        data_updated();
+        return result;
     }
 
     double SigSession::cur_view_time()
@@ -1785,6 +1856,19 @@ namespace pv
         return false;
     }
 
+    void SigSession::decode_now(view::DecodeTrace *trace)
+    {
+        if (!have_view_data() || is_working())
+            return;
+
+        remove_decode_task(trace);
+        trace->decoder()->clear();
+        // The whole capture, and decode even if the options are unchanged.
+        trace->frame_ended();
+        add_decode_task(trace);
+        data_updated();
+    }
+
     void SigSession::rst_decoder_by_key_handel(void *handel)
     {
         int dex = get_trace_index_by_key_handel(handel);
@@ -2111,10 +2195,35 @@ namespace pv
         {
             auto p = (*it);
             _decode_tasks.erase(it);
+            _decode_current = p;
             return p;
         }
 
+        // The thread ends. Clear the flag under the same lock as
+        // add_decode_task, which starts no new thread while it is set: a
+        // task added after this check would otherwise never run.
+        _decode_current = NULL;
+        _is_decoding = false;
         return NULL;
+    }
+
+    bool SigSession::is_decode_pending(view::DecodeTrace *trace)
+    {
+        std::lock_guard<std::mutex> lock(_decode_task_mutex);
+
+        if (_decode_current == trace)
+            return true;
+        for (auto t : _decode_tasks){
+            if (t == trace)
+                return true;
+        }
+        return false;
+    }
+
+    bool SigSession::is_decode_busy()
+    {
+        std::lock_guard<std::mutex> lock(_decode_task_mutex);
+        return _is_decoding;
     }
 
     // the decode task thread proc
@@ -2148,7 +2257,6 @@ namespace pv
         _view_data->get_logic()->decode_end();
 
         dsv_info("------->decode thread end");
-        _is_decoding = false;        
     }
 
     Snapshot *SigSession::get_signal_snapshot()
@@ -2299,16 +2407,17 @@ namespace pv
 
     void SigSession::remove_msg_listener(IMessageListener *ln)
     {
-        auto it = std::find(_msg_listeners.begin(), _msg_listeners.end(), ln);
-        if (it != _msg_listeners.end())
-            _msg_listeners.erase(it);
+        _msg_listeners.erase(std::remove(_msg_listeners.begin(), _msg_listeners.end(), ln),
+                             _msg_listeners.end());
     }
 
     void SigSession::broadcast_msg(int msg)
     {
-        for (IMessageListener *cb : _msg_listeners)
+        // By index: a listener may add or remove listeners while handling
+        // the message.
+        for (size_t i = 0; i < _msg_listeners.size(); i++)
         {
-            cb->OnMessage(msg);
+            _msg_listeners[i]->OnMessage(msg);
         }
     }
 

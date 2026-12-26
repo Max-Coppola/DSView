@@ -15,6 +15,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Read version
+        run: |
+          # From CMakeLists.txt, for the file names below.
+          major="$(sed -nE 's/^set\(DS_VERSION_MAJOR ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          minor="$(sed -nE 's/^set\(DS_VERSION_MINOR ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          micro="$(sed -nE 's/^set\(DS_VERSION_MICRO ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          echo "DSVIEW_VERSION=${major}.${minor}.${micro}" >> "$GITHUB_ENV"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -22,7 +30,7 @@ jobs:
             build-essential cmake git pkg-config \
             qt6-base-dev libqt6svg6-dev libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
             libglib2.0-dev zlib1g-dev libusb-1.0-0-dev libboost-dev libfftw3-dev \
-            python3-dev libudev-dev dpkg-dev rsync patchelf
+            python3-dev libudev-dev dpkg-dev rsync patchelf appstream
 
       - name: Configure
         run: |
@@ -91,13 +99,14 @@ jobs:
           echo "--- ldd after patch ---"
           ldd "${BIN}.bin" 2>/dev/null || true
 
-          dpkg-deb --root-owner-group -b deb-extract "$DEB"
+          rm "$DEB"
+          dpkg-deb --root-owner-group -b deb-extract "DSView-${DSVIEW_VERSION}-linux-amd64.deb"
 
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DSView-linux-deb
-          path: build/*.deb
+          name: DSView-${{ env.DSVIEW_VERSION }}-linux-amd64.deb
+          path: build/DSView-${{ env.DSVIEW_VERSION }}-linux-amd64.deb
 
       - name: Install into AppDir
         run: |
@@ -180,17 +189,23 @@ jobs:
           EOF
           chmod +x "${GITHUB_WORKSPACE}/AppDir/AppRun"
 
+          # appimagetool makes .DirIcon from <Icon>.png at the AppDir root and
+          # can't use the SVG that linuxdeploy puts there.
+          rm -f "${GITHUB_WORKSPACE}/AppDir/dsview.png"
+          cp "${GITHUB_WORKSPACE}/AppDir/usr/share/icons/hicolor/256x256/apps/dsview.png" \
+            "${GITHUB_WORKSPACE}/AppDir/dsview.png"
+
           wget -q -O appimagetool \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x appimagetool
           ./appimagetool --appimage-extract-and-run \
-            "${GITHUB_WORKSPACE}/AppDir" DSView-x86_64.AppImage
+            "${GITHUB_WORKSPACE}/AppDir" "DSView-${DSVIEW_VERSION}-x86_64.AppImage"
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DSView-linux-appimage
-          path: '*.AppImage'
+          name: DSView-${{ env.DSVIEW_VERSION }}-x86_64.AppImage
+          path: DSView-${{ env.DSVIEW_VERSION }}-x86_64.AppImage
 
   remote-tests:
     name: Remote control tests (Linux)
@@ -244,40 +259,48 @@ jobs:
       - name: Set up MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
             zip
             rsync
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-svg
-            mingw-w64-x86_64-qt6-5compat
-            mingw-w64-x86_64-glib2
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-libusb
-            mingw-w64-x86_64-boost
-            mingw-w64-x86_64-fftw
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-fftw
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-pkg-config
+
+      - name: Read version
+        run: |
+          # From CMakeLists.txt, for the file names below.
+          major="$(sed -nE 's/^set\(DS_VERSION_MAJOR ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          minor="$(sed -nE 's/^set\(DS_VERSION_MINOR ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          micro="$(sed -nE 's/^set\(DS_VERSION_MICRO ([0-9]+)\)/\1/p' CMakeLists.txt)"
+          echo "DSVIEW_VERSION=${major}.${minor}.${micro}" >> "$GITHUB_ENV"
 
       - name: Configure
         run: |
-          # Force CMake to find MSYS2's own mingw64 Python (whose runtime DLL
+          # Force CMake to find MSYS2's own ucrt64 Python (whose runtime DLL
           # we actually bundle below) instead of the native Windows Python
           # that's preinstalled on the windows-latest runner (e.g. python314.dll
           # under the hosted tool cache). If CMake picks that one up instead,
           # DSView.exe ends up linked against a DLL that only exists on the CI
-          # runner, isn't found by the /mingw64/bin-only dependency bundling
+          # runner, isn't found by the /ucrt64/bin-only dependency bundling
           # loop, and the packaged app fails to start with "python314.dll was
           # not found".
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=dsview-dist \
-            -DPython3_ROOT_DIR=/mingw64 \
+            -DPython3_ROOT_DIR=/ucrt64 \
             -DPython3_FIND_STRATEGY=LOCATION \
             -DPython3_FIND_REGISTRY=NEVER \
             -DPython3_FIND_VIRTUALENV=STANDARD
@@ -299,35 +322,37 @@ jobs:
           # directly by DSView.exe itself).
           for group in platforms styles imageformats iconengines; do
             mkdir -p "dsview-dist/${group}"
-            cp -v /mingw64/share/qt6/plugins/${group}/*.dll "dsview-dist/${group}/"
+            cp -v /ucrt64/share/qt6/plugins/${group}/*.dll "dsview-dist/${group}/"
           done
 
           # DSView embeds Python (for its protocol decoders) via
           # Py_InitializeEx(); without its own copy of the standard library
           # (encodings, os.py, etc.) next to the exe, the interpreter can't
           # bootstrap once libpython3.14.dll is copied out of MSYS2's
-          # /mingw64 prefix layout, and Py_FatalError() aborts the process
+          # /ucrt64 prefix layout, and Py_FatalError() aborts the process
           # silently before any window is shown. Bundle it under "pylib",
           # which appcontrol.cpp points PYTHONHOME at via applicationDirPath().
           PYVER="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
           mkdir -p "dsview-dist/pylib"
           rsync -a \
-            --exclude 'test' --exclude 'idlelib' --exclude 'tkinter' --exclude '__pycache__' \
-            "/mingw64/lib/python${PYVER}/" "dsview-dist/pylib/"
+            --exclude 'test' --exclude 'idlelib' --exclude 'tkinter' --exclude '_tkinter*' \
+            --exclude '__pycache__' \
+            "/ucrt64/lib/python${PYVER}/" "dsview-dist/pylib/"
 
           # The install rules only place DSView.exe + data files; the MSYS2
           # toolchain/Qt6 runtime DLLs it's dynamically linked against still
-          # need to be copied in manually. Resolve the dependency closure with
-          # ldd and keep looping until a pass copies nothing new, since some
-          # transitive deps only show up once their dependents are present.
+          # need to be copied in manually. Resolve the dependency closure from
+          # the PE import tables and keep looping until a pass copies nothing
+          # new, since some transitive deps only show up once their dependents
+          # are present. objdump rather than ldd, which does not read the .pyd
+          # Python extension modules: they need DLLs of their own (libffi for
+          # ctypes, libmpdec for decimal, ...).
           while :; do
             new=0
-            for dll in $(find dsview-dist -name '*.exe' -o -name '*.dll' \
-                | xargs ldd 2>/dev/null \
-                | grep -i '/mingw64/bin/' | awk '{print $3}' | sort -u); do
-              base="$(basename "$dll")"
-              if [ ! -f "dsview-dist/$base" ]; then
-                cp -v "$dll" dsview-dist/
+            for dll in $(find dsview-dist \( -name '*.exe' -o -name '*.dll' -o -name '*.pyd' \) \
+                -exec objdump -p {} + | awk '/DLL Name:/ {print $3}' | sort -u); do
+              if [ -f "/ucrt64/bin/$dll" ] && [ ! -f "dsview-dist/$dll" ]; then
+                cp -v "/ucrt64/bin/$dll" dsview-dist/
                 new=1
               fi
             done
@@ -340,13 +365,13 @@ jobs:
       - name: Package as zip
         run: |
           cd dsview-dist
-          zip -r "${GITHUB_WORKSPACE}/DSView-windows-x86_64.zip" .
+          zip -r "${GITHUB_WORKSPACE}/DSView-${DSVIEW_VERSION}-windows-x86_64.zip" .
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DSView-windows
-          path: DSView-windows-x86_64.zip
+          name: DSView-${{ env.DSVIEW_VERSION }}-windows-x86_64.zip
+          path: DSView-${{ env.DSVIEW_VERSION }}-windows-x86_64.zip
 
       # Native Windows shell rather than the job-default MSYS2 bash for the
       # Inno Setup steps below: iscc.exe/pnputil.exe are plain Windows tools,
@@ -359,20 +384,40 @@ jobs:
       - name: Build Windows installer
         shell: pwsh
         run: |
-          # Read the app version from CMakeLists.txt instead of hand-duplicating
-          # it here, so the installer's version can't silently drift from the
-          # one DSView itself reports.
-          $major = (Select-String -Path CMakeLists.txt -Pattern 'DS_VERSION_MAJOR (\d+)').Matches[0].Groups[1].Value
-          $minor = (Select-String -Path CMakeLists.txt -Pattern 'DS_VERSION_MINOR (\d+)').Matches[0].Groups[1].Value
-          $micro = (Select-String -Path CMakeLists.txt -Pattern 'DS_VERSION_MICRO (\d+)').Matches[0].Groups[1].Value
-          $version = "$major.$minor.$micro"
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\windows\dsview.iss" "/DMyAppVersion=$version"
+          # The version comes from CMakeLists.txt (see "Read version"), so the
+          # installer's version can't drift from the one DSView itself reports.
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\windows\dsview.iss" "/DMyAppVersion=$env:DSVIEW_VERSION"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DSView-windows-installer
-          path: installer/windows/Output/DSView-windows-x86_64-setup.exe
+          name: DSView-${{ env.DSVIEW_VERSION }}-windows-x86_64-setup.exe
+          path: installer/windows/Output/DSView-${{ env.DSVIEW_VERSION }}-windows-x86_64-setup.exe
+
+  # Installs the .deb from the Linux job in Docker containers on the latest
+  # Ubuntu release and the two latest LTS releases (see the script for the
+  # list and the checks). The "release" job does not wait for this one, so a
+  # failure here shows up in the run but does not stop the latest build from
+  # being published.
+  test-deb:
+    name: Test .deb install (Ubuntu latest + 2 LTS)
+    needs: linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the test script
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v7
+        with:
+          pattern: DSView-*-linux-amd64.deb
+          path: deb
+          merge-multiple: true
+
+      - name: Install, start and remove the .deb on each Ubuntu
+        run: bash scripts/test-deb-docker.sh -v deb/*.deb
 
   release:
     name: Publish latest pre-release

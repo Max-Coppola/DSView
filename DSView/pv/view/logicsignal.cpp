@@ -88,10 +88,13 @@ void LogicSignal::paint_back(QPainter &p, int left, int right, QColor fore, QCol
 
 void LogicSignal::set_trig(int trig)
 {
+    const LogicSetRegions previous = _trig;
     if (trig > NONTRIG && trig <= EDGTRIG)
         _trig = (LogicSetRegions)trig;
     else
         _trig = NONTRIG;
+    if (_trig != previous)
+        emit trigger_changed();
 }
 
 bool LogicSignal::commit_trig()
@@ -182,50 +185,119 @@ void LogicSignal::paint_mid_align(QPainter &p, int left, int right, QColor fore,
     int preX = 0;
     int preY = first_sample ? high_offset : low_offset;
     int x = preX;
-    std::vector<QLine> wave_lines;
+
+    const AppOptions &opt = AppConfig::Instance().appOptions;
+    const float line_width = opt.logicSignalLineWidth;
+
+    // Horizontal segments are kept apart by level so HIGH and LOW can be
+    // coloured separately; vertical edges keep the channel colour.
+    std::vector<QLine> high_lines;
+    std::vector<QLine> low_lines;
+    std::vector<QLine> edge_lines;
+    std::vector<QRectF> edge_blocks;
+    std::vector<QRect> high_areas;      // the fill under high levels
+
+    auto add_level_line = [&](int x0, int x1, int ly) {
+        if (ly == high_offset) {
+            high_lines.push_back(QLine(x0, ly, x1, ly));
+            if (opt.fillLogicHigh && x1 > x0)
+                high_areas.push_back(QRect(x0, high_offset, x1 - x0, low_offset - high_offset));
+        }
+        else
+            low_lines.push_back(QLine(x0, ly, x1, ly));
+    };
 
     if (_cur_edges.size() < max_togs) {
         std::vector<std::pair<uint16_t, bool>>::const_iterator i;
         for (i = _cur_edges.begin() + 1; i != _cur_edges.end() - 1; i++) {
             x = (*i).first;
-            wave_lines.push_back(QLine(preX, preY, x, preY));
-            wave_lines.push_back(QLine(x, high_offset, x, low_offset));
+            add_level_line(preX, x, preY);
+            edge_lines.push_back(QLine(x, high_offset, x, low_offset));
             preX = x;
             preY = (*i).second ? high_offset : low_offset;
         }
         x = (*i).first;
-        wave_lines.push_back(QLine(preX, preY, x, preY));
+        add_level_line(preX, x, preY);
     }
     else if (_cur_pulses.size() > 0) {
         std::vector<std::pair<bool, bool>>::const_iterator i = _cur_pulses.begin();
-        while (i != _cur_pulses.end() - 1) {
+        const std::vector<std::pair<bool, bool>>::const_iterator last = _cur_pulses.end() - 1;
+
+        while (i != last) {
             if ((*i).first) {
-                wave_lines.push_back(QLine(preX, preY, x, preY));
-                wave_lines.push_back(QLine(x, high_offset, x, low_offset));
+                add_level_line(preX, x, preY);
+
+                // Edges on several pixels in a row paint a solid block
+                // between the levels. Draw it as one rectangle: with
+                // antialiasing, each line costs about as much as the block.
+                std::vector<std::pair<bool, bool>>::const_iterator run_end = i;
+                while (run_end + 1 != last && (*(run_end + 1)).first)
+                    run_end++;
+
+                if (run_end == i) {
+                    edge_lines.push_back(QLine(x, high_offset, x, low_offset));
+                }
+                else {
+                    const int run_x = x + (run_end - i);
+                    // Cover the lines' square caps.
+                    const double top = high_offset - line_width / 2;
+                    const double bottom = low_offset + line_width / 2;
+                    edge_blocks.push_back(QRectF(x - line_width / 2, top,
+                                                 run_x - x + line_width, bottom - top));
+                    x = run_x;
+                    i = run_end;
+                }
+
                 preX = x;
                 preY = (*i).second ? high_offset : low_offset;
             }
             x++;
             i++;
         }
-        wave_lines.push_back(QLine(preX, preY, x, preY));
+        add_level_line(preX, x, preY);
     }
 
     QColor defaultColour = get_default_colour();
     QColor lineColour = _colour.isValid() ? _colour : (defaultColour.isValid() ? defaultColour : fore);
-    p.setPen(QPen(lineColour, AppConfig::Instance().appOptions.logicSignalLineWidth));
-    p.drawLines(wave_lines.data(), wave_lines.size());
+    const QColor highColour = opt.colorLogicHigh ? opt.logicHighColor : lineColour;
+    const QColor lowColour = opt.colorLogicLow ? opt.logicLowColor : lineColour;
+
+    // The fill goes first, under the lines.
+    if (!high_areas.empty()) {
+        const QBrush brush = p.brush();
+        p.setPen(Qt::NoPen);
+        p.setBrush(opt.logicFillColor);
+        p.drawRects(high_areas.data(), high_areas.size());
+        p.setBrush(brush);
+    }
+
+    if (!edge_blocks.empty()) {
+        const QBrush brush = p.brush();
+        p.setPen(Qt::NoPen);
+        p.setBrush(lineColour);
+        p.drawRects(edge_blocks.data(), edge_blocks.size());
+        p.setBrush(brush);
+    }
+
+    p.setPen(QPen(lineColour, line_width));
+    p.drawLines(edge_lines.data(), edge_lines.size());
+
+    p.setPen(QPen(highColour, line_width));
+    p.drawLines(high_lines.data(), high_lines.size());
+
+    p.setPen(QPen(lowColour, line_width));
+    p.drawLines(low_lines.data(), low_lines.size());
 
     // Zoomed in far enough that samples are clearly apart: mark each one,
     // so the actual sample points are visible along the waveform.
-    if (1.0 / samples_per_pixel >= SampleDotMinSpacing) {
-        const double dot = std::max(4.0, AppConfig::Instance().appOptions.logicSignalLineWidth + SampleDotGrow);
+    if (opt.showSamplePoints && 1.0 / samples_per_pixel >= SampleDotMinSpacing) {
+        const double dot = std::max(4.0, opt.logicSignalLineWidth + SampleDotGrow);
         p.setPen(Qt::NoPen);
-        p.setBrush(lineColour);
         for (uint64_t i = start_index; i <= end_index; i++) {
             const double sx = i / samples_per_pixel - offset;
-            const double sy = _data->get_sample(i, _probe->index) ? high_offset : low_offset;
-            p.drawEllipse(QPointF(sx, sy), dot / 2, dot / 2);
+            const bool level = _data->get_sample(i, _probe->index);
+            p.setBrush(level ? highColour : lowColour);
+            p.drawEllipse(QPointF(sx, level ? high_offset : low_offset), dot / 2, dot / 2);
         }
         p.setBrush(Qt::NoBrush);
     }
@@ -256,6 +328,9 @@ void LogicSignal::paint_caps(QPainter &p, QLineF *const lines,
 
 void LogicSignal::paint_type_options(QPainter &p, int right, const QPoint pt, QColor fore)
 {
+    // With the advanced trigger selected the buttons are greyed out, but keep their selection.
+    const bool trigger_active = !session->is_adv_trigger();
+
     int y = get_y();
     const QRectF posTrig_rect  = get_rect(POSTRIG,  y, right);
     const QRectF higTrig_rect  = get_rect(HIGTRIG,  y, right);
@@ -269,28 +344,34 @@ void LogicSignal::paint_type_options(QPainter &p, int right, const QPoint pt, QC
     {
         QColor color = View::Blue;
 
-        if (session->is_loop_mode()){
+        if (!trigger_active){
+            // Translucent, so the grey glyph stays readable on a kept selection.
+            color = QColor(0x70, 0x70, 0x70, 0x60);
+        }
+        else if (session->is_loop_mode()){
             color = QColor(0x70, 0x70, 0x70,  255);
         }
 
-        p.setBrush(posTrig_rect.contains(pt) ? color.lighter() :
+        p.setBrush((trigger_active && posTrig_rect.contains(pt)) ? color.lighter() :
                 (_trig == POSTRIG) ? color : Qt::transparent);
         p.drawRect(posTrig_rect);
-        p.setBrush(higTrig_rect.contains(pt) ? color.lighter() :
+        p.setBrush((trigger_active && higTrig_rect.contains(pt)) ? color.lighter() :
                 (_trig == HIGTRIG) ? color : Qt::transparent);
         p.drawRect(higTrig_rect);
-        p.setBrush(negTrig_rect.contains(pt) ? color.lighter() :
+        p.setBrush((trigger_active && negTrig_rect.contains(pt)) ? color.lighter() :
                 (_trig == NEGTRIG) ? color : Qt::transparent);
         p.drawRect(negTrig_rect);
-        p.setBrush(lowTrig_rect.contains(pt) ? color.lighter() :
+        p.setBrush((trigger_active && lowTrig_rect.contains(pt)) ? color.lighter() :
                 (_trig == LOWTRIG) ? color : Qt::transparent);
         p.drawRect(lowTrig_rect);
-        p.setBrush(edgeTrig_rect.contains(pt) ? color.lighter() :
+        p.setBrush((trigger_active && edgeTrig_rect.contains(pt)) ? color.lighter() :
                 (_trig == EDGTRIG) ? color : Qt::transparent);
         p.drawRect(edgeTrig_rect);
     }
 
-    p.setPen(QPen(fore, 1, Qt::DashLine));
+    const QColor option_fore = trigger_active ? fore : QColor(0x70, 0x70, 0x70, 255);
+
+    p.setPen(QPen(option_fore, 1, Qt::DashLine));
     p.setBrush(Qt::transparent);
     p.drawLine(posTrig_rect.left(), posTrig_rect.bottom(),
                edgeTrig_rect.right(), edgeTrig_rect.bottom());
@@ -301,7 +382,7 @@ void LogicSignal::paint_type_options(QPainter &p, int right, const QPoint pt, QC
     const double i7 = 7 * sc;
     const double i2 = 2 * sc;
 
-    p.setPen(QPen(fore, max(2.0, 2 * sc), Qt::SolidLine));
+    p.setPen(QPen(option_fore, max(2.0, 2 * sc), Qt::SolidLine));
     p.setBrush(Qt::transparent);
     p.drawLine(QPointF(posTrig_rect.left() + i5, posTrig_rect.bottom() - i5),
                QPointF(posTrig_rect.center().x(), posTrig_rect.bottom() - i5));
@@ -539,6 +620,9 @@ bool LogicSignal::edges(uint64_t end, uint64_t start, uint64_t &rising, uint64_t
 
 bool LogicSignal::mouse_press(int right, const QPoint pt)
 {
+    if (session->is_adv_trigger())
+        return false;
+
     int y = get_y();
     const QRectF posTrig = get_rect(POSTRIG, y, right);
     const QRectF higTrig = get_rect(HIGTRIG, y, right);
