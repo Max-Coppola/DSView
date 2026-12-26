@@ -2,10 +2,12 @@
 
 They start one DSView with its demo device and talk to it over TCP and the
 local socket. DSView needs its installed data files (decoders, demo
-profiles), so point DSVIEW_BIN at an installed binary:
+profiles), so point DSVIEW_BIN at an installed binary. DESTDIR keeps the
+udev, desktop and MIME files, which go to fixed system paths, out of the
+system:
 
-    cmake --install build --prefix /tmp/dsview
-    DSVIEW_BIN=/tmp/dsview/bin/DSView python3 -m pytest tests/remote
+    DESTDIR=/tmp/dsview cmake --install build --prefix /usr
+    DSVIEW_BIN=/tmp/dsview/usr/bin/DSView python3 -m pytest tests/remote
 
 The window is drawn with Qt's offscreen platform unless DSVIEW_TEST_DISPLAY
 is set (then it opens on $DISPLAY). DSVIEW_TEST_KEEP keeps the temporary

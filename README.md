@@ -94,8 +94,8 @@ device, so no hardware is needed:
 
 ```sh
 pip install pytest pyvisa pyvisa-py
-cmake --install build --prefix /tmp/dsview
-DSVIEW_BIN=/tmp/dsview/bin/DSView python3 -m pytest tests/remote
+DESTDIR=/tmp/dsview cmake --install build --prefix /usr
+DSVIEW_BIN=/tmp/dsview/usr/bin/DSView python3 -m pytest tests/remote
 ```
 
 ## License

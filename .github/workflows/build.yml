@@ -229,13 +229,15 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)"
-          cmake --install build --prefix "${RUNNER_TEMP}/dsview"
+          # DESTDIR also catches the udev, desktop and MIME files, which
+          # install to fixed system paths.
+          DESTDIR="${RUNNER_TEMP}/dsview" cmake --install build --prefix /usr
 
       # DSView runs with its demo device and Qt's offscreen platform, and
       # is driven over TCP, the local socket and pyvisa.
       - name: Run the SCPI tests
         env:
-          DSVIEW_BIN: ${{ runner.temp }}/dsview/bin/DSView
+          DSVIEW_BIN: ${{ runner.temp }}/dsview/usr/bin/DSView
           DSVIEW_TEST_KEEP: "1"
         run: python3 -m pytest tests/remote -v -p no:cacheprovider
 
