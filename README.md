@@ -1,75 +1,94 @@
 ![DreamSourceLab Logo](DSView/icons/dsl_logo.svg)
 
-# DSView
+# DSView with remote control
 
-DSView is a GUI program for supporting various instruments from [DreamSourceLab](http://www.dreamsourcelab.com), including logic analyzers, oscilloscopes, etc. DSView is based on the [sigrok project](https://sigrok.org).
+DSView is the desktop program for [DreamSourceLab](https://www.dreamsourcelab.com) instruments: the DSLogic
+logic analyzers and the DSCope oscilloscopes. It is based on the [sigrok project](https://sigrok.org).
 
-The sigrok project aims at creating a portable, cross-platform, Free/Libre/Open-Source signal analysis software suite that supports various device types (such as logic analyzers, oscilloscopes, multimeters, and more).
-
-# Changes in this fork
-
-This fork tracks upstream DSView and adds the following.
+This repository is a fork of [Schildkroet/DSView](https://github.com/Schildkroet/DSView), which is itself a
+fork of [DreamSourceLab/DSView](https://github.com/DreamSourceLab/DSView). It adds a **remote control
+interface**: scripts and lab-automation tools can drive a running DSView over a socket, using standard SCPI
+commands.
 
 ## Remote control
 
-- **SCPI over TCP and a local socket** — scripts and lab-automation tools (pyvisa and others) can drive a
-  running DSView: start and stop captures, save and export, transfer captured data, and change the settings
-  the GUI offers, from device options and triggers to decoders, measurements and display options (the few
-  exceptions are listed in the documentation). The GUI stays open and shows every change. Off by default; turn it on in Display > Options or with `--remote`.
-  See [doc/remote-control.md](doc/remote-control.md).
+With remote control turned on, a program can do everything you would do with the mouse:
 
-## Oscilloscope
+- start, stop and repeat captures, and wait for them to finish;
+- change the sample rate, capture length, device options, channels, logic and oscilloscope triggers;
+- add and configure protocol decoders, and read their results;
+- place cursors, read measurements, search the capture;
+- save captures, export them (CSV, VCD, …), save and load profiles, take screenshots;
+- read the captured samples directly over the connection.
 
-- **Histogram** — value and period histograms with jitter statistics, from the captured waveform.
-- **Channel-to-channel measurement** — phase, delay and skew between two DSO channels.
-- **Reference waveforms** — freeze a channel's waveform and overlay it on the live view for comparison.
-- **More math operations** — alongside add/subtract/multiply/divide: running integral, derivative, absolute value, square, signed square root, and moving-average low-pass and high-pass with a configurable window.
-- **Split channels** — give each DSO channel its own row instead of sharing one grid.
-- **Y-scale reset**, and a wider calibration range.
-- A **demo oscilloscope device**, so the DSO interface can be used without hardware.
+The window stays open the whole time and shows every change, so you can watch a script work, or use the GUI
+alongside it.
 
-## Display and interface
+It speaks SCPI (IEEE 488.2), the command language of most lab instruments, over TCP (port 5025) or a local
+socket. That means [pyvisa](https://pyvisa.readthedocs.io) and similar tools work with it as they would with an
+oscilloscope:
 
-- **Trace and font scaling** — configurable trace font size, plus vertical zoom with `Ctrl+Shift+wheel`. Both persist across sessions.
-- **Logic trace appearance** — adjustable signal line width and optional per-channel divider lines.
-- **Catppuccin Latte and Frappé themes**, in addition to the existing light and dark ones.
-- **German translation.**
-- Smooth scrolling on high-resolution mice and touchpads.
-- Tabbed right-hand docks, reworked titlebar, clearer protocol-decoder colours, and an option to skip the save prompt on exit.
+```python
+import pyvisa
 
-## Platform and packaging
+inst = pyvisa.ResourceManager("@py").open_resource(
+    "TCPIP0::127.0.0.1::5025::SOCKET", read_termination="\n", write_termination="\n", timeout=60000)
 
-- **Ported to Qt6** (Qt5 still builds).
-- **Wayland** — fixed window dragging.
-- **Continuous builds** for Linux (`.deb` and AppImage) and Windows (portable zip and an Inno Setup installer). The installer also stages the WinUSB driver binding, so a fresh Windows system detects the hardware without manual driver setup; the `.deb` reloads udev rules on install for the same reason.
+inst.write(":ACQuire:SRATe 10MHZ;TIME 0.01")      # 10 MHz for 10 ms
+inst.write(":TRIGger:CHANnel0 RISE")
+inst.write(":SINGle")
+inst.query("*OPC?")                                # wait for the capture
+inst.write(':MMEMory:STORe:DATA "/tmp/capture.dsl"')
+inst.query("*OPC?")                                # wait for the save
+print(inst.query(":SYSTem:ERRor?"))                # 0,"No error"
+```
 
-## Protocol decoders
+Remote control is off by default. Turn it on in **Display > Options > Remote control**, or start DSView with
+`--remote`. It only accepts connections from the same computer unless you allow other hosts.
 
-- **MCP230XX** — Microchip 8/16-bit I²C I/O expanders.
-- **TMP112** — Texas Instruments I²C temperature sensor.
+The full guide and command reference is [doc/remote-control.md](doc/remote-control.md).
 
-# Status
+## Other changes from upstream DSView
 
-The DSView software is in a usable state and has official tarball releases. However, it is still a work in progress. Some basic functionality is available and working, but other things are always on the TODO list.
+These come from [Schildkroet/DSView](https://github.com/Schildkroet/DSView):
 
-# Download
+- **Oscilloscope:** value and period histograms with jitter statistics; phase, delay and skew between two
+  channels; reference waveforms; more math operations (integral, derivative, absolute value, square, square
+  root, low-pass and high-pass); one row per channel; a demo oscilloscope device.
+- **Display:** trace height and font scaling, adjustable line width and channel dividers, Catppuccin Latte and
+  Frappé themes, German translation, smoother scrolling on high-resolution mice and touchpads.
+- **Platform:** Qt 6 (Qt 5 still builds), Wayland fixes, and continuous builds for Linux (`.deb`, AppImage)
+  and Windows (zip and installer, which also installs the USB driver).
+- **Protocol decoders:** MCP230xx I/O expanders and the TMP112 temperature sensor.
 
-Pre-built binaries are available on the [releases page](https://github.com/Schildkroet/DSView/releases).
+## Building
 
-# Useful links
+Linux (Debian or Ubuntu):
 
-- [dreamsourcelab.com](https://www.dreamsourcelab.com)
-- [kickstarter.com](https://www.kickstarter.com/projects/dreamsourcelab/dslogic-multifunction-instruments-for-everyone)
-- [sigrok.org](https://sigrok.org)
+```sh
+sudo apt-get install build-essential cmake pkg-config qt6-base-dev libqt6svg6-dev \
+    libglib2.0-dev zlib1g-dev libusb-1.0-0-dev libboost-dev libfftw3-dev python3-dev libudev-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+sudo cmake --install build
+```
 
-# Copyright and license
+For Windows (MSYS2) and the packaging steps, see [.github/workflows/build.yml](.github/workflows/build.yml).
+More details are in [INSTALL](INSTALL).
 
-DSView software is licensed under the terms of the GNU General Public License
-(GPL), version 3 or later.
+## Tests
 
-While some individual source code files are licensed under the GPLv2+, and
-some files are licensed under the GPLv3+, this doesn't change the fact that
-the program as a whole is licensed under the terms of the GPLv3+ (e.g. also
-due to the fact that it links against GPLv3+ libraries).
+`tests/remote` holds integration tests for the remote control interface. They start DSView with its demo
+device, so no hardware is needed:
 
-Please see the individual source files for the full list of copyright holders.
+```sh
+pip install pytest pyvisa pyvisa-py
+cmake --install build --prefix /tmp/dsview
+DSVIEW_BIN=/tmp/dsview/bin/DSView python3 -m pytest tests/remote
+```
+
+## License
+
+DSView is licensed under the GNU General Public License, version 3 or later. Some individual source files
+are licensed under GPLv2+ or GPLv3+; the program as a whole is GPLv3+. See [COPYING](COPYING) and the
+individual source files for the copyright holders.
