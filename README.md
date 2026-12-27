@@ -72,6 +72,12 @@ README and [RELEASE_NOTES.md](RELEASE_NOTES.md) list them in full:
 - **Protocol decoders:** 65C02, MCP230xx, TMP112, I3C, SMBus/PMBus, SENT, DShot and HDQ, and a faster JTAG
   decoder.
 
+## Download
+
+Builds of the latest `master` are on the [releases page](https://github.com/Max-Coppola/DSView/releases/tag/latest):
+a portable zip and an installer for Windows (the installer also installs the USB driver), and a `.deb` and an
+AppImage for Linux.
+
 ## Building
 
 Linux (Debian or Ubuntu):

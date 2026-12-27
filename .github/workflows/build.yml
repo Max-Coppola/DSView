@@ -424,7 +424,10 @@ jobs:
   release:
     name: Publish latest pre-release
     needs: [linux, windows, remote-tests]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # A push to master publishes, and so does a build started by hand on master.
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
